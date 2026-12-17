@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Flu Project · Pantallas 16:9</title>
+<script>
+const BASE_URL = "https://TU-USUARIO.github.io/AI_Flu_Project/";  // ← CAMBIA ESTO: URL de tu GitHub Pages (con / final). También: ?base=https://...
+/* Servidor del stand (túnel cloudflared). Si se indica (aquí o con ?api=https://...), los QR llevan ?api= y los móviles
+   que escanean quedan conectados a la IA del stand sin configurar nada. */
+const API_STAND_URL = "";
+const CONFIG = {
+  titulo: "Análisis Económico con IA · UAH",
+  fecha: "Diciembre 2026",                  // ← editable
+  lugar: "Facultad de Económicas",           // ← editable
+  escanea: "Escanea: pruébalo con tu caso",  // ← editable (cuenta para el límite de 15 palabras)
+  segundos: 10,                              // duración de cada diapositiva
+};
+</script>
+<script src="assets/js/qr.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;background:#000;overflow:hidden;cursor:none}
+body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;color:#fff}
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;background:#05070f;overflow:hidden}
+.slide{position:absolute;inset:0;opacity:0;transition:opacity .8s ease;display:grid;grid-template-columns:760px 1fr;gap:56px;padding:70px 72px 90px}
+.slide.on{opacity:1}
+.static .slide{transition:none}
+.txt{display:flex;flex-direction:column;justify-content:space-between;min-height:0}
+.chip{align-self:flex-start;font-size:34px;font-weight:800;letter-spacing:1px;color:#001018;background:#38e1ff;padding:10px 26px;border-radius:999px}
+.q{font-size:84px;line-height:1.04;font-weight:900;color:#ffd23f;letter-spacing:-1px;margin:28px 0}
+.cta{display:flex;align-items:center;gap:34px}
+.qr{width:300px;height:300px;flex:none;background:#fff;border-radius:22px;padding:14px;box-shadow:0 0 0 6px #ffd23f}
+.qr svg{width:100%;height:100%;display:block}
+.cta b{font-size:50px;line-height:1.1;font-weight:900}
+.vis{position:relative;display:flex;align-items:center;justify-content:center;min-height:0}
+.vis img{display:block;max-width:100%;max-height:100%;border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.vis .white{background:#fff;padding:14px}
+.vis .inset{position:absolute;width:46%;border:6px solid #05070f;max-height:none}
+.vis .br{right:-10px;bottom:-14px}.vis .bl{left:-10px;bottom:-14px}
+.stack{display:flex;flex-direction:column;gap:26px;width:100%}.stack img{width:100%}
+/* experiencias en vivo: móvil con captura real */
+.estrella .chip{background:#3ddc97}
+.estrella.e1 .chip{background:#b79cff}.estrella.e3 .chip{background:#ffb35c}
+.vivo{position:absolute;right:72px;top:62px;width:34px;height:34px;border-radius:50%;background:#3ddc97;box-shadow:0 0 0 10px rgba(61,220,151,.25),0 0 40px #3ddc97;animation:latido 1.6s ease-in-out infinite}
+@keyframes latido{50%{box-shadow:0 0 0 22px rgba(61,220,151,0),0 0 60px #3ddc97}}
+.static .vivo{animation:none}
+.halo{position:absolute;width:880px;height:880px;border-radius:50%;filter:blur(30px);opacity:.55}
+.e1 .halo{background:radial-gradient(circle,#6d3fd1 0%,#1aa3c8 45%,transparent 70%)}
+.e2 .halo{background:radial-gradient(circle,#1295a8 0%,#2fbf8a 45%,transparent 70%)}
+.e3 .halo{background:radial-gradient(circle,#d1661f 0%,#e8b13a 45%,transparent 70%)}
+.movil{position:relative;width:452px;height:930px;border-radius:64px;background:#0b0f1d;border:16px solid #1c2440;box-shadow:0 0 0 3px #3a4a80,0 40px 90px rgba(0,0,0,.7);overflow:hidden}
+.movil img{width:100%;height:100%;object-fit:cover;object-position:top;border-radius:0;box-shadow:none;max-height:none}
+.movil::before{content:"";position:absolute;top:12px;left:50%;transform:translateX(-50%);width:130px;height:30px;border-radius:16px;background:#000;z-index:2}
+/* portada */
+.cover{grid-template-columns:1fr 520px;align-items:center}
+.cover h1{font-size:118px;line-height:1.02;font-weight:900;letter-spacing:-2px}
+.cover h1 span{color:#ffd23f}
+.cover .meta{font-size:46px;color:#9fb0d6;margin-top:36px;font-weight:600}
+.cover .qr{width:460px;height:460px}
+.cover .scan{font-size:46px;font-weight:900;text-align:center;margin-top:34px}
+.mosaic{position:absolute;inset:0;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,1fr);opacity:.16;z-index:-1}
+.mosaic img{width:100%;height:100%;object-fit:cover;object-position:top}
+/* barra de progreso */
+#bar{position:absolute;left:0;bottom:0;height:12px;background:#ffd23f;width:0}
+#dots{position:absolute;left:72px;bottom:34px;display:flex;gap:14px}
+#dots i{width:22px;height:22px;border-radius:50%;background:#2a3355}#dots i.on{background:#ffd23f}
+</style>
+</head>
+<body>
+<div id="stage"><div id="slides"></div><div id="dots"></div><div id="bar"></div></div>
+<script>
+/* Diapositivas: máx. 15 palabras visibles por slide (se comprueba abajo y en exportar_pantallas.py). */
+const A = "assets/";
+const movil = (img) => `<div class="halo"></div><div class="movil"><img src="${A}stand/${img}" alt=""></div>`;
+const SLIDES = [
+  { id: "portada", ancla: "" },
+  { id: "futuro", ancla: "#futuro", estrella: "e1", chip: "En vivo: BCE y Eurostat", q: "¿Podrás independizarte antes de los 30?", cta: "Escanea y simula",
+    vis: movil("pantalla_futuro.webp") },
+  { id: "radar", ancla: "#radar-tfg", estrella: "e2", chip: "OpenAlex, OpenAIRE y BOE", q: "¿Tu TFG con fuentes reales en 30 segundos?", cta: "Escanea y prueba",
+    vis: movil("pantalla_radar.webp") },
+  { id: "negocio", ancla: "#negocio", estrella: "e3", chip: "Competencia real en el mapa", q: "¿Sobreviviría tu negocio en esta calle?", cta: "Escanea y decide",
+    vis: movil("pantalla_negocio.webp") },
+  { id: "p1", ancla: "#p1", chip: "Dashboard multimodal", q: "¿Puede la IA leer un discurso y predecir mercados?", cta: "Escanea y simula",
+    vis: `<img src="${A}p1_multimodal/captura_dashboard.webp" style="width:100%"><img class="inset bl" src="${A}p1_multimodal/video_mercados_reaccion.gif" data-static="${A}p1_multimodal/video_mercados_ultimo_frame.webp">` },
+  { id: "p2", ancla: "#p2", chip: "Presupuesto UAH", q: "¿Cuánto cuesta de verdad mantener una universidad pública?", cta: "Escanea y simula",
+    vis: `<div class="stack"><img class="white" src="${A}p2_uah/fig1_presupuesto_uah_L_K_mantenimiento.webp"><img class="white" src="${A}p2_uah/fig4_evaluacion_impacto_DiD_escenarios.webp"></div>` },
+  { id: "p3", ancla: "#p3", chip: "6.141 viviendas reales", q: "¿Qué piso de Madrid puedes pagar con tu sueldo?", cta: "Escanea y explora",
+    vis: `<img src="${A}p3_vivienda/mapa_precio_m2.webp" style="height:100%;object-fit:contain">` },
+  { id: "p4", ancla: "#p4", chip: "Hotelling y Salop", q: "¿Por qué dos heladerías acaban siempre juntas?", cta: "Escanea y simula",
+    vis: `<img class="white" src="${A}p4_abm/hotelling_convergencia.webp">` },
+  { id: "p5", ancla: "#p5", chip: "21 juegos jugables", q: "¿Puede una IA programar un videojuego contigo?", cta: "Escanea y juega",
+    vis: `<img src="${A}p5_juegos/captura_aula_arcade.webp" style="width:100%"><img class="inset br" src="${A}p5_juegos/captura_minidoom.webp">` },
+  { id: "p6", ancla: "#p6", chip: "Metasistema EY-ADE v6.0", q: "¿Y si 11 agentes IA auditaran un TFG?", cta: "Escanea y simula",
+    vis: `<img class="white" src="${A}p6_metasistema/v6_grafico_1.webp" style="width:100%"><img class="inset br white" src="${A}p6_metasistema/v6_grafico_3.webp">` },
+];
+
+const qs = new URLSearchParams(location.search);
+const url = (u) => (/^https?:\/\/[^\s"'<>]+$/i.test(u || "") ? u : "");
+const base = (() => { const b = url(qs.get("base")) || BASE_URL; return b.endsWith("/") ? b : b + "/"; })();
+const api = (url(qs.get("api")) || url(API_STAND_URL)).replace(/\/+$/, "");
+const enlace = (ancla) => base + (api ? "?api=" + encodeURIComponent(api) : "") + ancla;
+const qr = (u) => `<div class="qr" data-url="${u}">${QR.svg(u, { ecl: "M", border: 2 })}</div>`;
+const html = SLIDES.map((s, i) => {
+  if (s.id === "portada") {
+    const mos = ["stand/pantalla_futuro", "stand/pantalla_radar", "stand/pantalla_negocio", "p3_vivienda/mapa_precio_m2", "p1_multimodal/captura_dashboard", "p6_metasistema/v6_grafico_1"]
+      .map((f) => `<img src="${A}${f}.webp">`).join("");
+    const [t1, t2] = CONFIG.titulo.split("·");
+    return `<section class="slide cover" data-i="${i}"><div class="mosaic">${mos}</div>
+      <div><h1>${t1.trim()}${t2 ? `<br><span>${t2.trim()}</span>` : ""}</h1><div class="meta">${CONFIG.fecha} · ${CONFIG.lugar}</div></div>
+      <div>${qr(enlace(""))}<div class="scan">${CONFIG.escanea}</div></div></section>`;
+  }
+  return `<section class="slide ${s.estrella ? "estrella " + s.estrella : ""}" data-i="${i}">${s.estrella ? '<div class="vivo" title="En vivo"></div>' : ""}<div class="txt"><span class="chip">${s.chip}</span><div class="q">${s.q}</div>
+    <div class="cta">${qr(enlace(s.ancla))}<b>${s.cta}</b></div></div><div class="vis">${s.vis}</div></section>`;
+}).join("");
+document.getElementById("slides").innerHTML = html;
+document.getElementById("dots").innerHTML = SLIDES.map(() => "<i></i>").join("");
+
+/* Comprobación de la regla de 15 palabras (aparece en la consola) */
+document.querySelectorAll(".slide").forEach((el) => {
+  const clone = el.cloneNode(true); clone.querySelectorAll(".qr,.mosaic").forEach((n) => n.remove());
+  const w = clone.textContent.replace(/[·¿?:●]/g, " ").split(/\s+/).filter(Boolean).length;
+  el.dataset.palabras = w;
+  (w > 15 ? console.warn : console.log)(`Diapositiva ${el.dataset.i}: ${w} palabras`);
+});
+
+/* Escalado 1920x1080 -> ventana */
+const stage = document.getElementById("stage");
+function fit() {
+  const s = Math.min(innerWidth / 1920, innerHeight / 1080);
+  stage.style.transform = `translate(${(innerWidth - 1920 * s) / 2}px,${(innerHeight - 1080 * s) / 2}px) scale(${s})`;
+}
+addEventListener("resize", fit); fit();
+
+/* Bucle: ?slide=N&static=1 congela una diapositiva (lo usa exportar_pantallas.py); #futuro, #p1… empieza en esa */
+const ESTATICO = qs.has("static");
+if (ESTATICO) {
+  document.body.classList.add("static");
+  document.querySelectorAll("img[data-static]").forEach((im) => (im.src = im.dataset.static)); // el GIF animado empieza en blanco: en PNG usamos su último fotograma
+}
+let cur = Math.max(0, SLIDES.findIndex((s) => s.ancla && s.ancla === location.hash));
+if (qs.has("slide")) cur = Math.min(SLIDES.length - 1, Math.max(0, +qs.get("slide")));
+let t0 = performance.now();
+function show(i) {
+  cur = (i + SLIDES.length) % SLIDES.length; t0 = performance.now();
+  document.querySelectorAll(".slide").forEach((el, k) => el.classList.toggle("on", k === cur));
+  document.querySelectorAll("#dots i").forEach((el, k) => el.classList.toggle("on", k === cur));
+}
+show(cur);
+function tick(now) {
+  const p = (now - t0) / (CONFIG.segundos * 1000);
+  document.getElementById("bar").style.width = (ESTATICO ? 0 : Math.min(1, p) * 100) + "%";
+  if (!ESTATICO && p >= 1) show(cur + 1);
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+addEventListener("keydown", (e) => {
+  if (e.key === "ArrowRight" || e.key === " ") show(cur + 1);
+  if (e.key === "ArrowLeft") show(cur - 1);
+  if (e.key === "f") document.documentElement.requestFullscreen?.();
+});
+addEventListener("hashchange", () => { const k = SLIDES.findIndex((s) => s.ancla === location.hash); if (k >= 0) show(k); });
+</script>
+</body>
+</html>

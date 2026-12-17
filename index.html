@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AI Flu Project · Análisis Económico con IA · UAH</title>
+<meta name="description" content="Seis proyectos de Análisis Económico con IA (UAH): resultados reales y simuladores interactivos para el móvil.">
+<meta name="theme-color" content="#070a14">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
+<script>
+  /* ====== CONFIGURACIÓN DEL STAND ======
+     API_STAND_URL: servidor del stand (servidor_stand.py, normalmente un túnel https://xxxx.trycloudflare.com).
+     Vacía = modo autónomo: la web llama directamente a las APIs públicas y usa veredictos deterministas.
+     Se puede cambiar sin volver a publicar: ?api=https://... en la URL, o 5 toques en el logo / #config (se guarda en el móvil).
+     WORKER_URL: (opcional, heredado) Cloudflare Worker para el dictamen IA del proyecto 3 (ver cloudflare_worker.js). */
+  const API_STAND_URL = "";
+  const WORKER_URL = "";
+  function apiStand() {
+    const ok = (u) => /^https?:\/\/[^\s"'<>]+$/i.test(u || "");
+    const limpia = (u) => u.trim().replace(/\/+$/, "");
+    try {
+      const q = new URLSearchParams(location.search).get("api");
+      if (ok(q)) { sessionStorage.setItem("aiflu_api", limpia(q)); return limpia(q); }
+      const s = sessionStorage.getItem("aiflu_api") || localStorage.getItem("aiflu_api");
+      if (ok(s)) return limpia(s);
+    } catch (e) { /* almacenamiento bloqueado: se usa la constante */ }
+    return ok(API_STAND_URL) ? limpia(API_STAND_URL) : "";
+  }
+</script>
+<style>
+:root{--bg:#070a14;--bg2:#0e1426;--card:#121a30;--line:#24304f;--tx:#eef2ff;--mut:#9fb0d6;--acc:#ffd23f;--cy:#38e1ff;--ok:#3ddc97;--bad:#ff5d73;--vio:#a78bfa;--r:16px}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif;padding-bottom:calc(74px + env(safe-area-inset-bottom))}
+a{color:var(--cy)}img{max-width:100%;height:auto;display:block}
+header.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:10px 16px;background:rgba(7,10,20,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+header.top b{font-size:15px;letter-spacing:.3px}header.top span{color:var(--mut);font-size:13px;margin-left:auto}
+main{max-width:980px;margin:0 auto;padding:16px}
+section.view{display:none;animation:fade .25s ease}section.view.on{display:block}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1}}
+h1{font-size:clamp(26px,6vw,42px);line-height:1.1;margin:8px 0 10px}
+h2{font-size:clamp(22px,5vw,30px);line-height:1.15;margin:4px 0 6px}
+h3{font-size:18px;margin:22px 0 8px}
+.hook{color:var(--acc);font-weight:700;font-size:clamp(17px,4.2vw,21px);margin:0 0 12px}
+.mut{color:var(--mut)}.small{font-size:13px}
+.kicker{display:inline-block;font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#001018;background:var(--cy);padding:3px 9px;border-radius:99px}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.card .in{padding:14px}
+a.pcard{color:inherit;text-decoration:none;display:block;transition:transform .15s}a.pcard:active{transform:scale(.98)}
+.pcard img{aspect-ratio:16/9;object-fit:cover;width:100%;background:#fff}
+.pcard h3{margin:0 0 4px;font-size:17px}
+.tabs{position:sticky;top:49px;z-index:10;display:flex;gap:6px;padding:8px 0;background:var(--bg)}
+.tabs button{flex:1;padding:12px 10px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);color:var(--tx);font-weight:700;font-size:15px;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--acc);color:#111;border-color:var(--acc)}
+.panel{display:none}.panel.on{display:block}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin:10px 0}
+.kpi{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.kpi b{display:block;font-size:22px;line-height:1.15;color:var(--acc)}.kpi span{font-size:12.5px;color:var(--mut)}
+figure{margin:12px 0;background:#fff;border-radius:12px;overflow:hidden}figure.dark{background:var(--bg2)}
+figcaption{font-size:12.5px;color:#334;padding:6px 10px;background:#f4f6fb}figure.dark figcaption{background:var(--bg2);color:var(--mut)}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:12px 16px;border-radius:12px;border:0;background:var(--cy);color:#001018;font-weight:800;font-size:15px;text-decoration:none;cursor:pointer}
+.btn.alt{background:var(--bg2);color:var(--tx);border:1px solid var(--line)}.btn.big{font-size:18px;padding:16px 20px;width:100%;justify-content:center}
+.ctrl{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:10px 0}
+.ctrl label{display:flex;justify-content:space-between;gap:10px;font-size:14px;font-weight:600;margin-top:8px}.ctrl label output{color:var(--acc);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+select,input[type=number]{width:100%;padding:10px;border-radius:10px;background:#0a1020;color:var(--tx);border:1px solid var(--line);font-size:15px;margin-top:4px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.row>*{flex:1 1 auto}
+canvas.chart{width:100%;height:260px;display:block;background:var(--bg2);border:1px solid var(--line);border-radius:12px}
+.bars .b{display:grid;grid-template-columns:minmax(90px,38%) 1fr auto;gap:8px;align-items:center;font-size:13px;margin:5px 0}
+.bars .t{height:14px;border-radius:7px;background:var(--cy)}.bars .v{font-variant-numeric:tabular-nums;color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:13.5px}th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left}th{color:var(--mut);font-weight:600}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.note{font-size:12.5px;color:var(--mut);border-left:3px solid var(--vio);padding:4px 10px;margin:10px 0}
+.dictamen{white-space:pre-wrap;background:#0a1324;border:1px solid var(--cy);border-radius:12px;padding:12px;font-size:14.5px}
+#mapWrap{position:relative;background:#0a1020;border:1px solid var(--line);border-radius:12px;overflow:hidden;touch-action:manipulation}
+#mapWrap svg{width:100%;height:auto;display:block}#mapWrap path{stroke:#fff;stroke-width:1.2;cursor:pointer}#mapWrap path.sel{stroke:var(--acc);stroke-width:4}
+.legend{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut);margin-top:6px}.legend i{flex:1;height:10px;border-radius:5px;background:linear-gradient(90deg,#000004,#3b0f70,#8c2981,#de4968,#fe9f6d,#fcfdbf)}
+#abmCanvas{width:100%;height:auto;aspect-ratio:4/3;display:block;background:#0a1020;border:1px solid var(--line);border-radius:12px;touch-action:none;cursor:crosshair}
+.seg{display:flex;background:#0a1020;border:1px solid var(--line);border-radius:12px;overflow:hidden}.seg button{flex:1;padding:10px;border:0;background:none;color:var(--tx);font-weight:700;cursor:pointer}.seg button.on{background:var(--cy);color:#001018}
+.shares{display:flex;height:22px;border-radius:8px;overflow:hidden;margin:8px 0;background:#0a1020}.shares div{display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;color:#000;min-width:0;overflow:hidden}
+.pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:700}.pill.ok{background:var(--ok);color:#002}.pill.bad{background:var(--bad);color:#200}.pill.mid{background:var(--acc);color:#220}
+nav.bottom{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;background:rgba(9,13,26,.97);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav.bottom a{flex:1;display:flex;flex-direction:column;align-items:center;gap:1px;padding:8px 2px 7px;text-decoration:none;color:var(--mut);font-size:10.5px;font-weight:600}
+nav.bottom a i{font-style:normal;font-size:21px;line-height:1.1}nav.bottom a.on{color:var(--acc)}nav.bottom a.on i{transform:scale(1.12)}
+.hero{padding:18px 0 6px}.hero .mut{max-width:640px}
+footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
+@media (min-width:760px){.two{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}}
+</style>
+<link rel="stylesheet" href="assets/css/stand.css?v=20261217b">
+</head>
+<body>
+<header class="top"><b id="logo" title="AI Flu Project">📊 AI Flu Project</b><span>Análisis Económico con IA · UAH</span></header>
+
+<main>
+<!-- ============================== INICIO ============================== -->
+<section class="view" id="v-inicio">
+  <div class="hero">
+    <span class="kicker">Universidad de Alcalá · AI Flu Project</span>
+    <h1>Análisis Económico con IA</h1>
+    <p class="mut">Datos oficiales en directo, simuladores y agentes de IA pensados para estudiantes de <b>cualquier carrera</b>. Pruébalo con tu caso desde el móvil.</p>
+  </div>
+
+  <h2 class="s-bloque" id="en-vivo"><span class="s-live">● En vivo</span> Pruébalo con tu caso</h2>
+  <div class="s-estrellas">
+    <a class="s-estrella s-e1" href="#futuro">
+      <span class="s-emoji" aria-hidden="true">🔮</span>
+      <b>Tu futuro en 10 años</b>
+      <span class="s-gancho">¿Podrás independizarte antes de los 30?</span>
+      <span class="s-mini">1.000 escenarios Monte Carlo · Euríbor del BCE · comité de 3 IA</span>
+      <span class="s-cta">Simular mi plan →</span>
+    </a>
+    <a class="s-estrella s-e2" href="#radar-tfg">
+      <span class="s-emoji" aria-hidden="true">🔭</span>
+      <b>Radar de TFGs en 30 segundos</b>
+      <span class="s-gancho">¿Tu TFG con fuentes reales en 30 segundos?</span>
+      <span class="s-mini">OpenAlex · OpenAIRE · BOE · Eurostat · BibTeX y APA 7</span>
+      <span class="s-cta">Analizar mi tema →</span>
+    </a>
+    <a class="s-estrella s-e3" href="#negocio">
+      <span class="s-emoji" aria-hidden="true">🏪</span>
+      <b>¿Sobreviviría tu negocio aquí?</b>
+      <span class="s-gancho">Pincha una calle y mira tu competencia real.</span>
+      <span class="s-mini">OpenStreetMap en vivo · punto muerto · jurado Shark Tank IA</span>
+      <span class="s-cta">Elegir mi calle →</span>
+    </a>
+  </div>
+
+  <h2 class="s-bloque" id="proyectos">📚 6 proyectos reales de la asignatura</h2>
+  <p class="mut small">En cada uno verás <b>nuestros resultados</b> y podrás <b>simularlo tú mismo</b>.</p>
+  <div class="grid">
+    <a class="card pcard" href="#p1"><img loading="lazy" decoding="async" src="assets/p1_multimodal/captura_dashboard.webp" alt="Dashboard multimodal"><div class="in"><h3>1 · Dashboard multimodal</h3><div class="mut small">Audio, imagen y vídeo convertidos en datos financieros.</div></div></a>
+    <a class="card pcard" href="#p2"><img loading="lazy" decoding="async" src="assets/p2_uah/fig1_presupuesto_uah_L_K_mantenimiento.webp" alt="Presupuesto UAH"><div class="in"><h3>2 · Financiación de la UAH</h3><div class="mut small">Presupuesto, capital y mantenimiento de una universidad pública.</div></div></a>
+    <a class="card pcard" href="#p3"><img loading="lazy" decoding="async" src="assets/p3_vivienda/mapa_precio_m2.webp" alt="Mapa de precios de Madrid" style="object-position:center 70%"><div class="in"><h3>3 · Vivienda espacial Madrid</h3><div class="mut small">6.141 viviendas reales, mapa y dictamen IA.</div></div></a>
+    <a class="card pcard" href="#p4"><img loading="lazy" decoding="async" src="assets/p4_abm/hotelling_convergencia.webp" alt="Simulación Hotelling"><div class="in"><h3>4 · ABM Hotelling y Salop</h3><div class="mut small">¿Por qué los competidores acaban juntos?</div></div></a>
+    <a class="card pcard" href="#p5"><img loading="lazy" decoding="async" src="assets/p5_juegos/captura_aula_arcade.webp" alt="Aula Arcade"><div class="in"><h3>5 · Videojuegos con IA</h3><div class="mut small">MINI DOOM y Aula Arcade: 21 juegos jugables.</div></div></a>
+    <a class="card pcard" href="#p6"><img loading="lazy" decoding="async" src="assets/p6_metasistema/grafico_4.webp" alt="Metasistema EY-ADE"><div class="in"><h3>6 · Metasistema EY-ADE</h3><div class="mut small">11 agentes IA + un co-auditor local: 0 despidos, 207 hallazgos auditados.</div></div></a>
+  </div>
+
+  <h3 id="mas">➕ Más proyectos del curso</h3>
+  <div class="grid">
+    <div class="card"><div class="in"><b>🔬 Scientia · RefLab (A2.3)</b><p class="mut small">Laboratorio cienciométrico en HTML. Pesa ~6 MB: se abre aparte para no ralentizar esta web.</p><a class="btn alt" href="demos/scientia.html" target="_blank" rel="noopener">Abrir Scientia ↗</a></div></div>
+    <div class="card"><div class="in"><b>🧮 Contador de tokens para Gemini</b><p class="mut small">Herramienta para estimar el coste de un prompt. No incluye ninguna clave: usa la tuya.</p><a class="btn alt" href="demos/contador-tokens/index.html" target="_blank" rel="noopener">Abrir contador ↗</a></div></div>
+  </div>
+</section>
+
+<!-- ============================== EN VIVO 1 · FUTURO ============================== -->
+<section class="view" id="v-futuro">
+  <span class="kicker">En vivo · Experiencia 1</span>
+  <h2>Tu futuro en 10 años</h2>
+  <p class="hook s-sin-demo">¿Podrás independizarte antes de los 30? Simula 2026–2036 con datos reales del BCE y Eurostat.</p>
+  <div class="s-macro" id="f-macro"><span class="s-badge s-cargando">Cargando datos del BCE y Eurostat…</span></div>
+  <div class="two">
+    <div class="s-sin-demo">
+      <div class="ctrl">
+        <div class="s-fila">
+          <label class="s-campo s-estrecho">Edad<input type="number" id="f-edad" min="16" max="40" value="21" inputmode="numeric"></label>
+          <label class="s-campo">Rama / grado<select id="f-rama"></select></label>
+        </div>
+        <label class="s-campo">Sueldo neto inicial (€/mes)<input type="number" id="f-sueldo" min="0" max="10000" step="50" inputmode="numeric"></label>
+        <p class="small mut" id="f-rama-nota"></p>
+        <label class="s-campo">Dónde vives<select id="f-zona"></select></label>
+        <span class="s-etq">Vivienda</span>
+        <div class="seg" id="f-viv"><button data-v="compartido" class="on">Compartido</button><button data-v="solo">Solo</button><button data-v="compra">Compra</button></div>
+        <span class="s-etq">¿Haces un máster?</span>
+        <div class="seg" id="f-master"><button data-v="no" class="on">No</button><button data-v="si">Sí</button></div>
+        <div id="f-coste-w" hidden><label>Coste del máster <output id="o-fcoste"></output></label><input type="range" id="f-coste" min="0" max="25000" step="500" value="4000"></div>
+        <label>Ahorro mensual (% del sueldo) <output id="o-fahorro"></output></label><input type="range" id="f-ahorro" min="0" max="50" step="1" value="15">
+        <span class="s-etq">¿Dónde guardas tus ahorros?</span>
+        <div class="seg" id="f-inv"><button data-v="cuenta">Cuenta</button><button data-v="mixto" class="on">Mixto</button><button data-v="indexado">Indexado</button></div>
+      </div>
+      <div class="s-cisnes" id="f-cisnes"><b>🦢 Cisnes negros</b>
+        <button class="s-chip" data-cisne="tipos">+2 % tipos/Euríbor</button>
+        <button class="s-chip" data-cisne="paro">6 meses de paro en año 3</button>
+        <button class="s-chip" data-cisne="inflacion">Inflación +5 %</button>
+      </div>
+    </div>
+    <div>
+      <canvas class="chart s-fan" id="f-fan" aria-label="Abanico de patrimonio neto P10, P50 y P90"></canvas>
+      <p class="small mut" id="f-fan-nota">Patrimonio neto en euros de hoy. Toca el gráfico para ver cada año.</p>
+      <div class="kpis" id="f-kpis"></div>
+      <div id="f-master-cmp"></div>
+    </div>
+  </div>
+  <h3>🤖 Comité de 3 agentes IA</h3>
+  <div class="s-acciones"><button class="btn" id="f-auditar">Auditar mi plan</button><span class="small mut" id="f-ia-modo"></span></div>
+  <div class="s-agentes" id="f-agentes"></div>
+  <button class="btn big" id="f-pdf">📄 Descargar mi Hoja de Ruta 2026–2036</button>
+  <p class="small s-centro"><a href="#" id="f-html">o descárgala como archivo HTML</a></p>
+  <p class="note">Simulación educativa: 1.000 trayectorias × 120 meses con salarios, paro, inflación y rentabilidades aleatorias. Los sueldos por rama y los alquileres son valores orientativos editables; los tipos e inflación vienen del BCE y Eurostat. No es asesoramiento financiero.</p>
+</section>
+
+<!-- ============================== EN VIVO 2 · RADAR TFG ============================== -->
+<section class="view" id="v-radar-tfg">
+  <span class="kicker">En vivo · Experiencia 2</span>
+  <h2>Radar de TFGs en 30 segundos</h2>
+  <p class="hook s-sin-demo">Escribe el tema de tu TFG o trabajo: papers reales, leyes vigentes del BOE y datos oficiales al instante.</p>
+  <div class="ctrl s-sin-demo">
+    <label class="s-campo">Tema de tu TFG o trabajo<textarea id="r-tema" rows="2" maxlength="200" placeholder="Por ejemplo: Vivienda joven en España"></textarea></label>
+    <div class="seg" id="r-ambito"><button data-v="es_ue" class="on">🇪🇸 España / UE</button><button data-v="global">🌍 Global</button></div>
+    <div class="s-ejemplos" id="r-ejemplos"></div>
+    <button class="btn big" id="r-go">🔭 Analizar mi tema</button>
+  </div>
+  <div id="r-estado" class="s-estado"></div>
+  <div id="r-res" hidden>
+    <div class="kpis" id="r-kpis"></div>
+    <h3>🕸️ Grafo científico <span class="small mut">(toca un nodo)</span></h3>
+    <div class="s-grafo"><canvas id="r-grafo" aria-label="Grafo de tema, conceptos, artículos y leyes"></canvas><div class="s-ficha" id="r-ficha" hidden></div></div>
+    <div class="s-leyenda" id="r-leyenda"></div>
+    <h3>📈 Publicaciones por año</h3>
+    <canvas class="chart" id="r-anios" aria-label="Publicaciones por año según OpenAlex"></canvas>
+    <p class="small mut" id="r-anios-nota"></p>
+    <h3>💡 3 preguntas de investigación viables</h3>
+    <div class="s-acciones"><span class="small mut" id="r-ia-modo"></span></div>
+    <div id="r-preguntas" class="s-preguntas"></div>
+    <h3>📚 Fuentes recuperadas</h3>
+    <div class="s-acciones"><button class="btn" id="r-apa">📋 Copiar referencias en APA 7</button><button class="btn alt" id="r-bib">⬇️ Descargar referencias.bib</button></div>
+    <div id="r-lista" class="s-lista"></div>
+    <h3>📊 Series oficiales sugeridas</h3>
+    <div id="r-series" class="s-series"></div>
+  </div>
+  <p class="note">Rigor: cada registro indica su fuente y fecha de consulta. Las citas solo se muestran «según OpenAlex» y nunca se suman con OpenAIRE. Etiquetas: <b>Artículo publicado</b>, <b>Preprint / Working paper</b> y <b>Ley BOE</b> (solo normas vigentes de la legislación consolidada).</p>
+</section>
+
+<!-- ============================== EN VIVO 3 · NEGOCIO ============================== -->
+<section class="view" id="v-negocio">
+  <span class="kicker">En vivo · Experiencia 3</span>
+  <h2>¿Sobreviviría tu negocio aquí?</h2>
+  <p class="hook s-sin-demo">Pincha en cualquier esquina real: contamos tu competencia en 500 m y un jurado de IA decide si invierte.</p>
+  <div class="ctrl s-sin-demo">
+    <label class="s-campo">Tipo de negocio<select id="n-cat"></select></label>
+    <div class="s-acciones"><button class="btn alt" id="n-alcala">📍 Alcalá</button><button class="btn alt" id="n-madrid">📍 Madrid</button></div>
+    <form class="s-buscar" id="n-buscar-f"><input id="n-buscar" type="search" placeholder="Buscar calle: Calle Mayor, Alcalá" autocomplete="off"><button class="btn alt" type="submit" aria-label="Buscar">🔎</button></form>
+    <div id="n-sugerencias" class="s-sugerencias"></div>
+  </div>
+  <div id="n-mapa" class="s-mapa" aria-label="Mapa: toca un punto para analizarlo"></div>
+  <div id="n-presets" class="s-presets s-sin-demo" hidden></div>
+  <div id="n-estado" class="s-estado"></div>
+  <div class="two">
+    <div class="s-sin-demo">
+      <div class="ctrl">
+        <label>Inversión inicial <output id="o-ninv"></output></label><input type="range" id="n-inv" min="5000" max="300000" step="5000">
+        <label>Alquiler mensual del local <output id="o-nalq"></output></label><input type="range" id="n-alq" min="200" max="10000" step="50">
+        <label><span id="n-tic-etq">Ticket medio</span> <output id="o-ntic"></output></label><input type="range" id="n-tic" min="1" max="150" step="0.5">
+        <details class="s-avanzado"><summary>Ajustes avanzados</summary>
+          <label><span id="n-cli-etq">Clientes esperados al día</span> <output id="o-ncli"></output></label><input type="range" id="n-cli" min="1" max="800" step="1">
+          <label>Coste variable (% del ticket) <output id="o-ncv"></output></label><input type="range" id="n-cv" min="5" max="80" step="1">
+          <label>Personal (€/mes) <output id="o-nper"></output></label><input type="range" id="n-per" min="0" max="20000" step="100">
+          <label>Suministros y otros (€/mes) <output id="o-nsum"></output></label><input type="range" id="n-sum" min="0" max="5000" step="50">
+          <label>% financiado con préstamo <output id="o-nfin"></output></label><input type="range" id="n-fin" min="0" max="90" step="5">
+        </details>
+      </div>
+      <div class="s-cisnes" id="n-shocks"><b>⚡ Shocks</b>
+        <button class="s-chip" data-shock="alquiler">Alquiler +20 %</button>
+        <button class="s-chip" data-shock="verano">Verano sin universitarios (−35 %)</button>
+        <button class="s-chip" data-shock="suministros">Subida costes suministros</button>
+      </div>
+    </div>
+    <div>
+      <div id="n-sat"></div>
+      <div class="kpis" id="n-kpis"></div>
+      <canvas class="chart" id="n-flujo" aria-label="Flujo de caja acumulado a 24 meses"></canvas>
+      <h3 class="s-h3peq">Competidores más cercanos</h3>
+      <ol id="n-lista" class="small s-competidores"></ol>
+    </div>
+  </div>
+  <h3>🦈 Jurado Shark Tank IA</h3>
+  <div class="s-acciones"><button class="btn" id="n-jurado">Pasar por el Jurado</button><span class="small mut" id="n-ia-modo"></span></div>
+  <div class="s-agentes" id="n-agentes"></div>
+  <button class="btn big" id="n-pdf">📄 Descargar Ficha de Viabilidad</button>
+  <p class="note">Competidores: © colaboradores de OpenStreetMap (Overpass API), radio de 500 m. Financiación: tipo de los préstamos nuevos a empresas ≤ 1 M€ en España (BCE). Precios de distrito de Madrid: dataset del proyecto 3. Demanda, costes y umbrales de saturación son estimaciones orientativas que puedes ajustar.</p>
+</section>
+
+<!-- ============================== P1 ============================== -->
+<section class="view" id="v-p1" data-p="1">
+  <span class="kicker">Proyecto 1 · Cuaderno Jupyter multimodal</span>
+  <h2>Dashboard multimodal</h2>
+  <p class="hook">¿Puede la IA “escuchar” un discurso y anticipar los mercados?</p>
+  <div class="tabs" role="tablist"><button data-tab="res" aria-selected="true">📊 Nuestros resultados</button><button data-tab="sim" aria-selected="false">🎛️ Simula tú mismo</button></div>
+  <div class="panel on" data-panel="res">
+    <div class="kpis">
+      <div class="kpi"><b>56 filas</b><span>816 celdas extraídas con Pydantic</span></div>
+      <div class="kpi"><b>+10,01 %</b><span>Backtest cartera IA vídeo HFT</span></div>
+      <div class="kpi"><b>+18,27 %</b><span>Backtest macro China (Sharpe 3,01)</span></div>
+      <div class="kpi"><b>R² 0,997</b><span>Random Forest / PCA</span></div>
+      <div class="kpi"><b>107.348 $</b><span>Mediana Monte Carlo (10.000 rutas)</span></div>
+      <div class="kpi"><b>64,9 %</b><span>Probabilidad de ganancia</span></div>
+    </div>
+    <p class="mut">Convertimos tres fuentes no tabulares en datos: el <b>audio</b> de un discurso de F. D. Roosevelt (1933), <b>imágenes</b> de series macro chinas y un <b>vídeo</b> de reacción de mercados. Con ellas calibramos un Monte Carlo con saltos (Merton).</p>
+    <figure class="dark"><img loading="lazy" src="assets/p1_multimodal/video_mercados_reaccion.gif" alt="Vídeo de reacción de mercados (GIF)" style="width:100%"><figcaption>Vídeo analizado fotograma a fotograma (20 frames + z-score).</figcaption></figure>
+    <h3>Sentimiento económico del discurso (extraído por IA)</h3>
+    <canvas class="chart" id="c1sent"></canvas>
+    <div id="p1figs"></div>
+    <p style="margin-top:14px"><a class="btn" href="demos/dashboard-multimodal.html" target="_blank" rel="noopener">Abrir el dashboard completo (5 MB) ↗</a></p>
+  </div>
+  <div class="panel" data-panel="sim">
+    <p class="mut">Monte Carlo de Merton con saltos, calibrado con nuestros parámetros multimodales reales. Mueve los mandos y mira cómo cambian el riesgo y la rentabilidad a un año.</p>
+    <div class="ctrl">
+      <label>Capital inicial <output id="o1cap"></output></label><input type="range" id="s1cap" min="10000" max="1000000" step="10000" value="100000">
+      <label>Rentabilidad esperada μ <output id="o1mu"></output></label><input type="range" id="s1mu" min="-10" max="25" step="0.1" value="8.2">
+      <label>Volatilidad σ <output id="o1sig"></output></label><input type="range" id="s1sig" min="5" max="50" step="0.5" value="16.5">
+      <label>Saltos (shocks) al año λ <output id="o1lam"></output></label><input type="range" id="s1lam" min="0" max="6" step="0.05" value="1.45">
+      <div class="row"><button class="btn alt" id="b1new">🎲 Nueva simulación</button><button class="btn alt" id="b1reset">↺ Valores reales</button></div>
+    </div>
+    <canvas class="chart" id="c1mc"></canvas>
+    <div class="kpis" id="k1"></div>
+    <p class="note">2.000 trayectorias × 252 días hábiles. Saltos log-normales (media −4,2 %, σ 2,8 %) como en el cuaderno. Con los valores reales la mediana sale ≈ 107.000 $, igual que en nuestro dashboard.</p>
+  </div>
+</section>
+
+<!-- ============================== P2 ============================== -->
+<section class="view" id="v-p2" data-p="2">
+  <span class="kicker">Proyecto 2 · Ejercicio de análisis económico</span>
+  <h2>¿Cómo se financia la UAH?</h2>
+  <p class="hook">¿Cuánto cuesta de verdad mantener una universidad pública?</p>
+  <div class="tabs" role="tablist"><button data-tab="res" aria-selected="true">📊 Nuestros resultados</button><button data-tab="sim" aria-selected="false">🎛️ Simula tú mismo</button></div>
+  <div class="panel on" data-panel="res">
+    <div class="kpis" id="k2"></div>
+    <div class="two">
+      <div><h3>Financiación base por estudiante (2026-2031)</h3><div class="bars" id="b2fin"></div></div>
+      <div><h3>Brecha de resultados: ADE UAH vs UC3M</h3><div class="bars" id="b2gap"></div></div>
+    </div>
+    <h3>Escenarios de reforma</h3>
+    <div style="overflow-x:auto"><table id="t2esc"></table></div>
+    <div id="p2figs"></div>
+  </div>
+  <div class="panel" data-panel="sim">
+    <p class="mut">El capital (edificios, equipos) se <b>deprecia</b> y además obliga a pagar <b>mantenimiento</b> cada año. Ajusta la inversión del Capítulo 6 y mira cuánto gasto “rígido” genera.</p>
+    <div class="ctrl">
+      <label>Inversión anual Cap. 6 (desde 2027) <output id="o2inv"></output></label><input type="range" id="s2inv" min="0" max="70" step="1" value="35">
+      <label>Tasa de depreciación <output id="o2dep"></output></label><input type="range" id="s2dep" min="2" max="15" step="0.1" value="8.5">
+      <label>Mantenimiento inducido (Cap. 2) <output id="o2man"></output></label><input type="range" id="s2man" min="0" max="12" step="0.5" value="6">
+      <div class="row"><button class="btn alt" id="b2reset">↺ Valores del informe</button></div>
+    </div>
+    <h3>Stock de capital de la UAH (M€)</h3><canvas class="chart" id="c2k"></canvas>
+    <h3>Flujos anuales (M€)</h3><canvas class="chart" id="c2f"></canvas>
+    <div class="kpis" id="k2sim"></div>
+    <p class="note">Modelo calibrado con <i>dinamica_capital_depreciacion_uah.csv</i>: depreciación del 8,5 % sobre el capital del año anterior y un mantenimiento del 6 % de la inversión acumulada. Los puntos son los datos reales del informe (2026-2031).</p>
+  </div>
+</section>
+
+<!-- ============================== P3 ============================== -->
+<section class="view" id="v-p3" data-p="3">
+  <span class="kicker">Proyecto 3 · Jupyter con IA incorporada</span>
+  <h2>Vivienda espacial en Madrid</h2>
+  <p class="hook">¿Qué piso de Madrid puedes pagar con tu sueldo?</p>
+  <div class="tabs" role="tablist"><button data-tab="res" aria-selected="true">📊 Nuestros resultados</button><button data-tab="sim" aria-selected="false">🗺️ Simula tú mismo</button></div>
+  <div class="panel on" data-panel="res">
+    <div class="kpis" id="k3"></div>
+    <div class="two">
+      <figure class="dark"><img loading="lazy" src="assets/p3_vivienda/mapa_precio_m2.webp" alt="Mapa de €/m² por distrito"><figcaption>€/m² mediano por distrito con las 6.141 viviendas reales (idealista18 + Catastro).</figcaption></figure>
+      <div>
+        <h3>Curva de renta urbana (salida del cuaderno)</h3><div class="bars" id="b3curva"></div>
+        <h3>Precio oficial €/m² (Ayto.) y renta INE</h3><div style="overflow-x:auto"><table id="t3dist"></table></div>
+      </div>
+    </div>
+    <p class="note">Técnicas del cuaderno: I de Moran y clusters LISA, modelo hedónico MCO con errores HC1, retardo espacial W·ln(p) y dictamen con Gemini.</p>
+  </div>
+  <div class="panel" data-panel="sim">
+    <div class="ctrl">
+      <label for="s3dist">Distrito (o toca el mapa)</label><select id="s3dist"></select>
+      <label>Presupuesto máximo <output id="o3pre"></output></label><input type="range" id="s3pre" min="60000" max="1500000" step="10000" value="300000">
+      <label>Superficie mínima <output id="o3min"></output></label><input type="range" id="s3min" min="20" max="200" step="5" value="50">
+      <label>Superficie máxima <output id="o3max"></output></label><input type="range" id="s3max" min="30" max="400" step="5" value="150">
+      <label>Renta neta anual de tu hogar <output id="o3ren"></output></label><input type="range" id="s3ren" min="15000" max="150000" step="1000" value="40000">
+    </div>
+    <div id="mapWrap"></div>
+    <div class="legend"><span id="l3lo"></span><i></i><span id="l3hi"></span></div>
+    <div class="kpis" id="k3sim"></div>
+    <h3>Las más baratas por m² que encajan</h3>
+    <div style="overflow-x:auto"><table id="t3top"></table></div>
+    <h3>🤖 Dictamen IA</h3>
+    <button class="btn" id="b3ia">Pedir dictamen de mi búsqueda</button>
+    <p class="small mut" id="p3iaModo"></p>
+    <div class="dictamen" id="d3" hidden></div>
+  </div>
+</section>
+
+<!-- ============================== P4 ============================== -->
+<section class="view" id="v-p4" data-p="4">
+  <span class="kicker">Proyecto 4 · Introducción a los ABM</span>
+  <h2>Hotelling y Salop</h2>
+  <p class="hook">¿Por qué dos heladerías acaban siempre una al lado de la otra?</p>
+  <div class="tabs" role="tablist"><button data-tab="res" aria-selected="true">📊 Nuestros resultados</button><button data-tab="sim" aria-selected="false">🍦 Simula tú mismo</button></div>
+  <div class="panel on" data-panel="res">
+    <p class="mut">Modelo basado en agentes: bañistas que compran al carrito más cercano y carritos que se mueven si así ganan clientes. En la playa lineal (Hotelling) los dos carritos convergen al centro, el <b>equilibrio de Nash</b>, aunque el óptimo social sería ¼ y ¾. En el paseo circular (Salop) entran carritos hasta que el beneficio llega a cero.</p>
+    <figure><img loading="lazy" src="assets/p4_abm/hotelling_convergencia.webp" alt="Simulación Hotelling: convergencia al centro"><figcaption>Hotelling ABM con bañistas uniformes: de 38 %/62 % a 50 %/50 % en el centro.</figcaption></figure>
+    <figure><img loading="lazy" src="assets/p4_abm/salop_circular.webp" alt="Salop: libre entrada en la ciudad circular"><figcaption>Salop: con 7 carritos la entrada ya da pérdidas, así que el mercado se queda en 6.</figcaption></figure>
+  </div>
+  <div class="panel" data-panel="sim">
+    <div class="ctrl">
+      <div class="seg" id="g4mode"><button data-m="h" class="on">🏖️ Playa (Hotelling)</button><button data-m="s">⭕ Paseo (Salop)</button></div>
+      <label for="s4dist">Distribución de bañistas</label>
+      <select id="s4dist"><option value="u">Uniforme</option><option value="n">Normal (concentrados en el centro)</option><option value="b">Bimodal (dos zonas llenas)</option></select>
+      <div class="row"><button class="btn" id="b4play">▶ Play</button><button class="btn alt" id="b4step">⏭ Paso</button><button class="btn alt" id="b4clear">🗑 Vaciar</button></div>
+    </div>
+    <p class="small mut">👆 <b>Toca la playa o el círculo</b> para añadir un carrito (máximo 8).</p>
+    <canvas id="abmCanvas" width="800" height="600"></canvas>
+    <div class="shares" id="sh4"></div>
+    <p class="small" id="st4"></p>
+  </div>
+</section>
+
+<!-- ============================== P5 ============================== -->
+<section class="view" id="v-p5" data-p="5">
+  <span class="kicker">Proyecto 5 · Videojuego + Coordinación web</span>
+  <h2>Videojuegos con IA</h2>
+  <p class="hook">¿Puede una IA programar un videojuego contigo?</p>
+  <div class="tabs" role="tablist"><button data-tab="res" aria-selected="true">📊 Nuestros resultados</button><button data-tab="sim" aria-selected="false">🎮 Juega ahora</button></div>
+  <div class="panel on" data-panel="res">
+    <figure class="dark"><img loading="lazy" src="assets/p5_juegos/captura_minidoom.webp" alt="MINI DOOM"><figcaption>MINI DOOM: un shooter 3D con raycasting y sonido sintetizado, hecho con IA en un único archivo HTML de 320 KB.</figcaption></figure>
+    <figure class="dark"><img loading="lazy" src="assets/p5_juegos/captura_aula_arcade.webp" alt="Aula Arcade"><figcaption>Aula Arcade (A2.2): galería que coordina y publica 20 juegos de la clase, con buscador y categorías.</figcaption></figure>
+    <p class="mut">Lo que aprendimos: la IA acelera muchísimo, pero hay que iterar, depurar y probar en serio. Hubo decenas de scripts de arreglo antes de la versión final.</p>
+  </div>
+  <div class="panel" data-panel="sim">
+    <div class="card" style="margin:10px 0"><div class="in"><h3 style="margin-top:0">👹 MINI DOOM</h3><p class="mut small">Necesita <b>teclado y ratón</b>: ábrelo mejor en un ordenador.</p><a class="btn big" href="demos/mini-doom.html" target="_blank" rel="noopener">Jugar a MINI DOOM ↗</a></div></div>
+    <div class="card" style="margin:10px 0"><div class="in"><h3 style="margin-top:0">🕹️ Aula Arcade · 20 juegos</h3><p class="mut small">Elige un juego de la galería. Algunos se juegan con teclado.</p><a class="btn big" href="demos/aula-arcade.html" target="_blank" rel="noopener">Abrir Aula Arcade ↗</a></div></div>
+  </div>
+</section>
+
+<!-- ============================== P6 ============================== -->
+<section class="view" id="v-p6" data-p="6">
+  <span class="kicker">Proyecto 6 · Trabajo final individual</span>
+  <h2>Metasistema multiagente EY-ADE</h2>
+  <p class="hook">¿Y si 11 agentes de IA trabajaran como una firma auditora… y otra IA local los auditara a ellos?</p>
+  <div class="tabs" role="tablist"><button data-tab="res" aria-selected="true">📊 Nuestros resultados</button><button data-tab="sim" aria-selected="false">🎛️ Simula tú mismo</button></div>
+  <div class="panel on" data-panel="res">
+    <p class="mut">Un socio director, directores de área, revisores y analistas, cada uno con un modelo LLM distinto, redactan un TFG de ADE. Si alguien falla la revisión de calidad, <b>se le despide y se contrata otro modelo</b>. En la <b>ejecución final v6.0</b> nadie fue despedido y un <b>co-auditor local</b> (LM Studio) dio una segunda opinión independiente. Todo queda trazado.</p>
+    <p class="small mut" id="p6tema"></p>
+    <div class="kpis" id="k6"></div>
+    <div class="two">
+      <div><h3>Organigrama final (v6.0)</h3><ul id="u6org" class="mut small"></ul></div>
+      <div><h3>Co-auditoría local: segunda opinión</h3><div id="d6coa"></div></div>
+    </div>
+    <h3>Ranking de fiabilidad de modelos (memoria acumulada de la firma)</h3><div class="bars" id="b6rank"></div>
+    <h3>Lecciones que el sistema aprendió solo (memoria acumulada)</h3><ul id="u6lec" class="mut small"></ul>
+    <div id="p6figs"></div>
+  </div>
+  <div class="panel" data-panel="sim">
+    <p class="mut">Sensibilidad de los escenarios del TFG generado (pymes industriales españolas). Reparte la probabilidad entre escenarios y cambia el crecimiento y el horizonte.</p>
+    <div class="ctrl">
+      <label>Crecimiento del PIB real <output id="o6g"></output></label><input type="range" id="s6g" min="-4" max="6" step="0.1" value="2.8">
+      <label>Horizonte <output id="o6h"></output></label><input type="range" id="s6h" min="2027" max="2035" step="1" value="2030">
+      <label>Probabilidad escenario adverso <output id="o6pa"></output></label><input type="range" id="s6pa" min="0" max="100" step="1" value="25">
+      <label>Probabilidad escenario favorable <output id="o6pf"></output></label><input type="range" id="s6pf" min="0" max="100" step="1" value="25">
+      <div class="small mut">Escenario base = <b id="o6pb"></b></div>
+      <div class="row"><button class="btn alt" id="b6reset">↺ Reiniciar</button></div>
+    </div>
+    <h3>ROA esperado (%)</h3><canvas class="chart" id="c6roa"></canvas>
+    <h3>Gastos financieros / EBITDA (%)</h3><canvas class="chart" id="c6gf"></canvas>
+    <div class="kpis" id="k6sim"></div>
+    <p class="note">Los escenarios 2024-2027 son los del TFG de pymes industriales que generó una ejecución anterior del metasistema, que los marca como <b>ilustrativos</b>. A partir de 2027 se extrapola la tendencia amortiguada. Sensibilidad al PIB: +0,3 pp de ROA y −1 pp de ratio por cada punto de crecimiento sobre el 2,8 % de 2025 (Banco Mundial).</p>
+  </div>
+</section>
+</main>
+
+<footer>AI Flu Project · Análisis Económico con IA · Universidad de Alcalá · <a href="#inicio">Inicio</a> · <a href="#proyectos">Proyectos</a> · <a href="pantallas.html">Pantallas</a></footer>
+
+<nav class="bottom" aria-label="Secciones">
+  <a href="#inicio" data-v="inicio"><i>🏠</i>Inicio</a>
+  <a href="#futuro" data-v="futuro"><i>🔮</i>Futuro</a>
+  <a href="#radar-tfg" data-v="radar-tfg"><i>🔭</i>Radar TFG</a>
+  <a href="#negocio" data-v="negocio"><i>🏪</i>Negocio</a>
+  <a href="#proyectos" data-v="proyectos"><i>📚</i>Proyectos</a>
+</nav>
+
+<!-- Panel oculto del stand: 5 toques en el logo o #config -->
+<dialog id="cfg" class="s-dialogo" aria-labelledby="cfg-tit">
+  <form method="dialog">
+    <h3 id="cfg-tit">⚙️ Configuración del stand</h3>
+    <p class="small mut">URL del servidor del stand (túnel cloudflared). Vacía = modo autónomo con respaldos deterministas.</p>
+    <input id="cfg-url" type="url" inputmode="url" placeholder="https://xxxx.trycloudflare.com" autocomplete="off">
+    <p class="small" id="cfg-actual"></p>
+    <div class="s-acciones"><button type="button" class="btn" id="cfg-probar">Probar</button><button type="button" class="btn alt" id="cfg-guardar">Guardar en este móvil</button><button type="button" class="btn alt" id="cfg-borrar">Borrar</button></div>
+    <div id="cfg-salud" class="small"></div>
+    <div id="cfg-qr" class="s-cfg-qr"></div>
+    <button class="btn alt" value="cerrar">Cerrar</button>
+  </form>
+</dialog>
+<div id="print-sheet" aria-hidden="true"></div>
+
+<script src="assets/js/app.js?v=20261217b" defer></script>
+</body>
+</html>

@@ -1,0 +1,82 @@
+# AI Flu Project · Análisis Económico con IA (UAH)
+
+Web móvil, pantallas en bucle, servidor del stand y exportación para presentar en la facultad **3 experiencias en vivo** para estudiantes de cualquier carrera y **6 proyectos reales** de la asignatura.
+
+## Qué hay en la carpeta
+
+| Archivo | Qué es |
+|---|---|
+| `index.html` | Web móvil (GitHub Pages). Portada: **En vivo · Pruébalo con tu caso** (`#futuro`, `#radar-tfg`, `#negocio`) → **6 proyectos reales** (`#p1`…`#p6`, `#p3/sim` abre el simulador) → **Más proyectos del curso**. |
+| `assets/js/stand/` | Código de las experiencias en vivo (`core.js`, `futuro.js`, `radar.js`, `negocio.js`), cargado solo al entrar en cada una. |
+| `assets/stand/offline_snapshot.js` | «Referencia offline»: último respaldo de todas las fuentes (se regenera con `tools/preparar_stand_offline.py`). |
+| `pantallas.html` | Bucle 1920×1080: **10 diapositivas de 10 s** (portada, 3 experiencias en vivo y 6 proyectos), máx. 15 palabras y QR reales. Teclas ← → y `f`. |
+| `exportar_pantallas.py` | Genera `export/pantallas_png/*.png`, `export/AI_Flu_Pantallas.pptx` y `.mp4`, comprueba las 15 palabras y **lee cada QR** para verificar su URL. |
+| `servidor_stand.py` | Servidor del stand (FastAPI): proxies con caché, agentes IA y `/api/health`. |
+| `Arrancar_Stand_Sobremesa.bat` | Arranca el servidor del stand (puerto 8088) y muestra el comando del túnel. |
+| `Arrancar_Modo_Local_Portatil.bat` | Sirve la web y las pantallas en local (sin depender del Wi-Fi). |
+| `.env_stand.example` | Plantilla de claves **desechables** del stand (copiar como `.env_stand`). |
+| `tests_stand/` | Tests del servidor (pytest) y del frontend (`node --test`). |
+| `tools/` | `preparar_assets.py` (recursos de los 6 proyectos; paso `p6v6`), `preparar_stand_offline.py`, `capturar_estrellas.py`, `servir_local.py`. |
+| `cloudflare_worker.js` | Opción heredada para el dictamen IA del proyecto 3 (ya no hace falta si hay servidor del stand). |
+
+## Las 3 experiencias en vivo
+
+- **🔮 `#futuro` · Tu futuro en 10 años.** Monte Carlo real (1.000 trayectorias × 120 meses) con tu rama, zona, máster, vivienda, ahorro e inversión, y 3 cisnes negros. Datos en vivo del **BCE** (Euríbor, hipotecas, depósito) y **Eurostat** (IPCA, edad de emancipación, precio de la vivienda) con badge *En vivo / Parcial / Referencia offline*. Comité de 3 agentes IA y **Hoja de Ruta 2026–2036** imprimible (PDF desde el móvil) o en HTML.
+- **🔭 `#radar-tfg` · Radar de TFGs en 30 segundos.** OpenAlex + OpenAIRE (artículos y preprints con DOI, fuente y fecha; citas solo «según OpenAlex»), leyes vigentes del **BOE** con su `BOE-A-…`, 2–3 series oficiales (Eurostat / Banco Mundial), grafo táctil, publicaciones por año, 3 preguntas de investigación basadas solo en las fuentes, **APA 7** y **referencias.bib**.
+- **🏪 `#negocio` · ¿Sobreviviría tu negocio aquí?** Mapa Leaflet + OpenStreetMap (Alcalá/Madrid/buscador): pincha una esquina y **Overpass** cuenta los competidores reales en 500 m (Índice de Saturación Local, densidad), tipo de préstamos a empresas del BCE, distrito de Madrid del proyecto 3, punto muerto, caja a 24 meses, shocks, **jurado Shark Tank** y **Ficha de Viabilidad** imprimible.
+
+Cada agente IA responde en ≤ 6 s con un **respaldo determinista** calculado con tus números; si la IA del stand responde después, sustituye el resultado y lo indica.
+
+## Día del evento (paso a paso)
+
+1. **LM Studio** (respaldo local de la IA): abre LM Studio, activa su servidor en el puerto **1235** y precarga el modelo con contexto 8192 para no saturar la VRAM:
+   ```
+   lms load ministral-3-14b-instruct-2512 --context-length 8192
+   ```
+   El servidor **no** carga modelos por su cuenta (salvo `LMSTUDIO_JIT=1`); sin modelo cargado usa la nube o el respaldo determinista.
+2. **Claves (opcional):** copia `.env_stand.example` como `.env_stand` y pon solo claves **desechables** (Gemini, Groq, Mistral u OpenRouter). Orden por defecto: gemini → groq → mistral → openrouter → lmstudio.
+3. **Servidor:** doble clic en `Arrancar_Stand_Sobremesa.bat`. Crea `.venv_stand`, instala `requirements_stand.txt` la primera vez, ofrece precargar el modelo y arranca en **http://127.0.0.1:8088** (si el 8088 está ocupado usa el siguiente libre y lo indica). Precalienta la caché de BCE, Eurostat y Overpass cada 14 minutos.
+4. **Túnel público** (otra ventana; instálalo una vez con `winget install --id Cloudflare.cloudflared -e`):
+   ```
+   cloudflared tunnel --url http://127.0.0.1:8088
+   ```
+5. **Conectar la web al túnel en 5 segundos** (sin volver a publicar en GitHub Pages):
+   - toca **5 veces el logo** de la web o abre `…/index.html#config`, pega la URL `https://xxxx.trycloudflare.com`, pulsa **Probar** y **Guardar**; el panel muestra además un **QR** para configurar otros móviles, o
+   - abre la web con `?api=https://xxxx.trycloudflare.com`, o
+   - abre las pantallas con `pantallas.html?api=https://xxxx.trycloudflare.com`: todos los QR llevarán `?api=` y cada móvil que escanee quedará conectado a la IA del stand.
+6. **Sin Wi-Fi fiable:** `Arrancar_Modo_Local_Portatil.bat` sirve la carpeta en `http://127.0.0.1:8080` (o el siguiente puerto libre), abre `pantallas.html` e `index.html` y, si detecta el servidor del stand, le añade `?api=`. Con `--lan` los móviles de la misma red (p. ej. el hotspot del portátil) pueden entrar. Sin Internet, las experiencias usan la **Referencia offline**.
+
+Comprobación rápida: `http://127.0.0.1:8088/api/health` indica qué proveedores de IA están activos y si LM Studio tiene un modelo cargado.
+
+## Publicar en GitHub Pages
+
+1. Crea un repositorio (p. ej. `AI_Flu_Project`) y sube **el contenido** de esta carpeta, con `index.html` en la raíz. El `.gitignore` deja fuera `.env_stand`, `.venv_stand/` y temporales.
+2. Settings → Pages → *Deploy from a branch* → `main` / `(root)`.
+3. La web quedará en `https://<usuario>.github.io/<repositorio>/`.
+4. Regenera las pantallas con los QR definitivos (no hace falta editar nada):
+   ```
+   .venv_stand\Scripts\python exportar_pantallas.py --base-url https://<usuario>.github.io/<repositorio>/
+   ```
+   Opcional: `--api https://xxxx.trycloudflare.com` para que los QR conecten los móviles al stand.
+
+## Mantenimiento
+
+- Referencia offline (la víspera, con Internet): `.venv_stand\Scripts\python tools/preparar_stand_offline.py`
+- Capturas reales de las 3 experiencias para las pantallas: `.venv_stand\Scripts\python tools/capturar_estrellas.py`
+- Métricas del proyecto 6 desde la ejecución final v6.0 del Metasistema: `py -3.14 tools/preparar_assets.py p6v6`
+
+## Tests
+
+```
+.venv_stand\Scripts\python -m pytest tests_stand -v          (servidor: APIs reales, timeouts, IA simulada y real)
+.venv_stand\Scripts\python -m pytest tests_stand -m "not red and not lmstudio"   (sin Internet ni LM Studio)
+node --test tests_stand/frontend.test.cjs                    (Monte Carlo, parsers, APA, BibTeX, punto muerto)
+```
+
+## Seguridad
+
+- El servidor lee las claves **solo** de `AI_Flu_Project/.env_stand` (parser propio de ruta fija; ni variables de entorno ni otros `.env`). Ninguna respuesta incluye claves y `/api/health` solo dice qué proveedor está configurado.
+- Ninguna clave de API está incluida en la web ni en el repositorio (`tests_stand` lo comprueba).
+- CORS abierto sin credenciales, límites por IP (IA 10/min, proxies 60/min), tamaños máximos de petición y proxies con lista blanca (Overpass solo admite consultas locales de hasta 1.000 m).
+- TLS verificado con el almacén de certificados de Windows (`truststore`), también en redes con inspección HTTPS.
+- Las herramientas son educativas: no constituyen asesoramiento financiero.

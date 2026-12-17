@@ -44,7 +44,7 @@ Cada agente IA responde en ≤ 6 s con un **respaldo determinista** calculado co
    - toca **5 veces el logo** de la web o abre `…/index.html#config`, pega la URL `https://xxxx.trycloudflare.com`, pulsa **Probar** y **Guardar**; el panel muestra además un **QR** para configurar otros móviles, o
    - abre la web con `?api=https://xxxx.trycloudflare.com`, o
    - abre las pantallas con `pantallas.html?api=https://xxxx.trycloudflare.com`: todos los QR llevarán `?api=` y cada móvil que escanee quedará conectado a la IA del stand.
-6. **Sin Wi-Fi fiable:** `Arrancar_Modo_Local_Portatil.bat` sirve la carpeta en `http://127.0.0.1:8080` (o el siguiente puerto libre), abre `pantallas.html` e `index.html` y, si detecta el servidor del stand, le añade `?api=`. Con `--lan` los móviles de la misma red (p. ej. el hotspot del portátil) pueden entrar. Sin Internet, las experiencias usan la **Referencia offline**.
+6. **Sin Wi-Fi fiable:** `Arrancar_Modo_Local_Portatil.bat` sirve la carpeta en `http://127.0.0.1:8080` (o el siguiente puerto libre), abre `pantallas.html` e `index.html` y, si detecta el servidor del stand, le añade `?api=`. Con `--lan` los móviles de la misma red (p. ej. el hotspot del portátil) pueden entrar. Solo sirve una lista blanca (`/`, `index.html`, `pantallas.html`, `assets/` y `demos/`): `.env_stand`, archivos ocultos, scripts y listados de carpetas devuelven 403/404. Sin Internet, las experiencias usan la **Referencia offline**.
 
 Comprobación rápida: `http://127.0.0.1:8088/api/health` indica qué proveedores de IA están activos y si LM Studio tiene un modelo cargado.
 
@@ -52,10 +52,10 @@ Comprobación rápida: `http://127.0.0.1:8088/api/health` indica qué proveedore
 
 1. Crea un repositorio (p. ej. `AI_Flu_Project`) y sube **el contenido** de esta carpeta, con `index.html` en la raíz. El `.gitignore` deja fuera `.env_stand`, `.venv_stand/` y temporales.
 2. Settings → Pages → *Deploy from a branch* → `main` / `(root)`.
-3. La web quedará en `https://<usuario>.github.io/<repositorio>/`.
+3. La web quedará en `https://estrella8124.github.io/AI_Flu_Project/` (es la `BASE_URL` de `pantallas.html`).
 4. Regenera las pantallas con los QR definitivos (no hace falta editar nada):
    ```
-   .venv_stand\Scripts\python exportar_pantallas.py --base-url https://<usuario>.github.io/<repositorio>/
+   .venv_stand\Scripts\python exportar_pantallas.py --base-url https://estrella8124.github.io/AI_Flu_Project/
    ```
    Opcional: `--api https://xxxx.trycloudflare.com` para que los QR conecten los móviles al stand.
 
@@ -77,6 +77,10 @@ node --test tests_stand/frontend.test.cjs                    (Monte Carlo, parse
 
 - El servidor lee las claves **solo** de `AI_Flu_Project/.env_stand` (parser propio de ruta fija; ni variables de entorno ni otros `.env`). Ninguna respuesta incluye claves y `/api/health` solo dice qué proveedor está configurado.
 - Ninguna clave de API está incluida en la web ni en el repositorio (`tests_stand` lo comprueba).
-- CORS abierto sin credenciales, límites por IP (IA 10/min, proxies 60/min), tamaños máximos de petición y proxies con lista blanca (Overpass solo admite consultas locales de hasta 1.000 m).
+- CORS solo para `https://estrella8124.github.io`, `http://localhost:*` y `http://127.0.0.1:*` (más los orígenes exactos de `CORS_ORIGINS` en `.env_stand`), sin credenciales.
+- Límites por IP pensados para el NAT del Wi-Fi universitario: IA 30/min por IP y 120/min en total; proxies 300/min por IP para aciertos de caché y 60/min solo para fallos de caché (los que salen a Internet). Peticiones idénticas simultáneas comparten una sola descarga.
+- Overpass solo acepta JSON `{lat, lon, radio (50–1000 m), categoria}` con la lista blanca de categorías de `#negocio`: la consulta Overpass QL se construye en el servidor.
+- LM Studio: el plazo se fija antes de esperar turno en la cola; si quedan menos de 8 s útiles responde 503 al momento (la web ya mostró su respaldo a los 6 s).
+- Tamaños máximos de petición y proxies con lista blanca de parámetros.
 - TLS verificado con el almacén de certificados de Windows (`truststore`), también en redes con inspección HTTPS.
 - Las herramientas son educativas: no constituyen asesoramiento financiero.

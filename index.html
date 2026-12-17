@@ -11,21 +11,13 @@
   /* ====== CONFIGURACIÓN DEL STAND ======
      API_STAND_URL: servidor del stand (servidor_stand.py, normalmente un túnel https://xxxx.trycloudflare.com).
      Vacía = modo autónomo: la web llama directamente a las APIs públicas y usa veredictos deterministas.
-     Se puede cambiar sin volver a publicar: ?api=https://... en la URL, o 5 toques en el logo / #config (se guarda en el móvil).
+     Se puede cambiar sin volver a publicar: ?api=https://xxxx.trycloudflare.com en la URL, o 5 toques en el logo / #config
+     (cualquier https://; se guarda en el móvil si el navegador lo permite).
      WORKER_URL: (opcional, heredado) Cloudflare Worker para el dictamen IA del proyecto 3 (ver cloudflare_worker.js). */
   const API_STAND_URL = "";
   const WORKER_URL = "";
-  function apiStand() {
-    const ok = (u) => /^https?:\/\/[^\s"'<>]+$/i.test(u || "");
-    const limpia = (u) => u.trim().replace(/\/+$/, "");
-    try {
-      const q = new URLSearchParams(location.search).get("api");
-      if (ok(q)) { sessionStorage.setItem("aiflu_api", limpia(q)); return limpia(q); }
-      const s = sessionStorage.getItem("aiflu_api") || localStorage.getItem("aiflu_api");
-      if (ok(s)) return limpia(s);
-    } catch (e) { /* almacenamiento bloqueado: se usa la constante */ }
-    return ok(API_STAND_URL) ? limpia(API_STAND_URL) : "";
-  }
+  /* apiStand(), validarApi() y el panel #config están en assets/js/api_stand.js (validación centralizada con new URL():
+     https:// para remotos; ?api= solo admite túneles https://….trycloudflare.com u orígenes locales en local). */
 </script>
 <style>
 :root{--bg:#070a14;--bg2:#0e1426;--card:#121a30;--line:#24304f;--tx:#eef2ff;--mut:#9fb0d6;--acc:#ffd23f;--cy:#38e1ff;--ok:#3ddc97;--bad:#ff5d73;--vio:#a78bfa;--r:16px}
@@ -86,7 +78,8 @@ nav.bottom a i{font-style:normal;font-size:21px;line-height:1.1}nav.bottom a.on{
 footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
 @media (min-width:760px){.two{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}}
 </style>
-<link rel="stylesheet" href="assets/css/stand.css?v=20261217b">
+<script src="assets/js/api_stand.js?v=20261217c" defer></script>
+<link rel="stylesheet" href="assets/css/stand.css?v=20261217c">
 </head>
 <body>
 <header class="top"><b id="logo" title="AI Flu Project">📊 AI Flu Project</b><span>Análisis Económico con IA · UAH</span></header>
@@ -478,6 +471,6 @@ footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
 </dialog>
 <div id="print-sheet" aria-hidden="true"></div>
 
-<script src="assets/js/app.js?v=20261217b" defer></script>
+<script src="assets/js/app.js?v=20261217c" defer></script>
 </body>
 </html>

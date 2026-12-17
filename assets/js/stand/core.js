@@ -1,7 +1,8 @@
 /* AI Flu Project · núcleo de las experiencias «En vivo» (#futuro, #radar-tfg, #negocio).
    - Cliente de APIs públicas con timeout, caché local de 15 min, proxy del stand (si hay API_STAND_URL) y
      «Referencia offline» (assets/stand/offline_snapshot.js) como último respaldo.
-   - Llamadas a los agentes IA con la regla de los 6 s (después, respaldo determinista; si la IA llega más tarde, se sustituye).
+   - Llamadas a los agentes IA con la regla de los 6 s, contados desde que se pulsa (incluye comprobar /api/health):
+     después, respaldo determinista; si la IA llega más tarde, se sustituye.
    - Gráficos en canvas, impresión limpia (PDF desde el móvil) y panel oculto de configuración del stand.
    Sin dependencias. Las funciones puras se exportan también para Node (tests_stand/test_core.mjs). */
 (function (root) {
@@ -74,7 +75,45 @@
   }
   const periodoBonito = (p) => { const m = /^(\d{4})-(\d{2})/.exec(p || ""); if (!m) return p || ""; return ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"][+m[2] - 1] + "-" + m[1].slice(2); };
 
-  const CORE = { num, eur, pct, escH, plano, clamp, mulberry32, normal, cuota, cuantil, mediana, haversine, filasCsv, csvBce, jsonstat, ultimo, periodoBonito };
+  /* ---------- agentes IA: regla de los 6 s (fábricas puras: los tests de Node les pasan dobles de red y reloj) ---------- */
+  const SALUD_OK_MS = 60000, SALUD_FALLO_MS = 12000;   // /api/health: un fallo se recuerda solo 12 s (reintento rápido)
+  function crearSaludIA(pedirJson, ahora = Date.now) {
+    let s = null;
+    return async function saludIA(api) {
+      if (s && s.api === api && ahora() - s.t < (s.ok ? SALUD_OK_MS : SALUD_FALLO_MS)) return s;
+      try { const j = await pedirJson(api + "/api/health", { timeout: 3000 }); s = { api, t: ahora(), ok: !!j.ia_disponible, j }; }
+      catch (e) { s = { api, t: ahora(), ok: false, caido: true }; }
+      return s;
+    };
+  }
+  function crearIaPost({ apiBase, saludIA, fetch: red, ahora = Date.now }) {
+    return async function iaPost(ruta, cuerpo, { rapido = 6000, maximo = 105000, alTardar } = {}) {
+      const t0 = ahora();                       // el presupuesto de 6 s empieza al entrar (salud incluida)
+      const api = apiBase();
+      if (!api) return { modo: "sin_api" };
+      const ctl = new AbortController();
+      const trabajo = (async () => {
+        const s = await saludIA(api);
+        if (!s.ok) return { modo: s.caido ? "error" : "sin_ia", error: new Error(s.caido ? "el servidor del stand no responde" : "sin IA activa") };
+        const tmax = setTimeout(() => ctl.abort(), Math.max(1000, maximo - (ahora() - t0)));
+        try {
+          const r = await red(api + ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo), signal: ctl.signal });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok || !j.ok) throw new Error(j.error || "HTTP " + r.status);
+          return { modo: "ia", j };
+        } catch (e) { return { modo: "error", error: e }; } finally { clearTimeout(tmax); }
+      })();
+      let tc;
+      const corte = new Promise((ok) => { tc = setTimeout(() => ok({ modo: "lento" }), Math.max(0, rapido - (ahora() - t0))); });
+      const r = await Promise.race([trabajo, corte]);
+      clearTimeout(tc);
+      if (r.modo === "lento" && alTardar) trabajo.then((x) => alTardar(x.modo === "ia" ? x.j : null));
+      return r;
+    };
+  }
+
+  const CORE = { num, eur, pct, escH, plano, clamp, mulberry32, normal, cuota, cuantil, mediana, haversine, filasCsv, csvBce, jsonstat, ultimo, periodoBonito,
+    crearSaludIA, crearIaPost, SALUD_OK_MS, SALUD_FALLO_MS };
   if (typeof module !== "undefined" && module.exports) { module.exports = CORE; return; }
 
   /* ========================= navegador ========================= */
@@ -206,34 +245,15 @@
   }
 
   /* ---------- agentes IA: regla de los 6 s ---------- */
-  let _salud = null;   // /api/health del stand (60 s): si no hay IA activa no se hace la petición (respuesta inmediata, sin errores 503)
-  async function saludIA(api) {
-    if (_salud && _salud.api === api && Date.now() - _salud.t < 60000) return _salud;
-    try { const j = await pedir(api + "/api/health", { timeout: 3000 }); _salud = { api, t: Date.now(), ok: !!j.ia_disponible, j }; }
-    catch (e) { _salud = { api, t: Date.now(), ok: false, caido: true }; }
-    return _salud;
-  }
+  // /api/health del stand (60 s si hay IA, 12 s si falla): sin IA activa no se hace la petición (respuesta inmediata, sin 503)
+  const saludIA = crearSaludIA(pedir);
   const RESPALDO = {
     lento: "⚡ Respaldo determinista inmediato: la IA tarda más de 6 s (si responde, aparecerá aquí).",
     error: "⚙️ Respaldo determinista: el servidor IA del stand no respondió.",
     sin_ia: "⚙️ Respaldo determinista: el servidor del stand no tiene ahora IA activa (ni claves en la nube ni modelo cargado en LM Studio).",
     sin_api: "⚙️ Calculado en tu móvil con tus números (no hay servidor IA del stand configurado).",
   };
-  async function iaPost(ruta, cuerpo, { rapido = 6000, maximo = 105000, alTardar } = {}) {
-    const api = apiBase();
-    if (!api) return { modo: "sin_api" };
-    const s = await saludIA(api);
-    if (!s.ok) return { modo: s.caido ? "error" : "sin_ia", error: new Error(s.caido ? "el servidor del stand no responde" : "sin IA activa") };
-    const ctl = new AbortController(), tmax = setTimeout(() => ctl.abort(), maximo);
-    const promesa = fetch(api + ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo), signal: ctl.signal })
-      .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok || !j.ok) throw new Error(j.error || "HTTP " + r.status); return j; })
-      .finally(() => clearTimeout(tmax));
-    let vencido = false;
-    const corte = new Promise((ok) => setTimeout(() => { vencido = true; ok({ modo: "lento" }); }, rapido));
-    const r = await Promise.race([promesa.then((j) => ({ modo: "ia", j }), (e) => ({ modo: "error", error: e })), corte]);
-    if (r.modo === "lento" && alTardar) promesa.then((j) => alTardar(j), () => alTardar(null));
-    return r;
-  }
+  const iaPost = crearIaPost({ apiBase, saludIA, fetch: (...a) => fetch(...a) });
   const origenIA = (j) => `🤖 IA del stand · ${escH(j.proveedor)} (${escH(j.modelo)}) · ${num(j.ms / 1000, 1)} s`;
 
   /* ---------- gráficos en canvas ---------- */
@@ -376,51 +396,50 @@
   }
   const fijar = (id, v) => { const s = $("#" + id); s.value = v; s.dispatchEvent(new Event("input")); };
 
-  /* ---------- panel oculto del stand ---------- */
+  /* ---------- panel oculto del stand (validación y destino: assets/js/api_stand.js) ---------- */
   function abrirConfig() {
-    const dlg = $("#cfg"), inp = $("#cfg-url");
+    const dlg = $("#cfg"), inp = $("#cfg-url"), salud = $("#cfg-salud");
+    const validar = (u, modo) => (typeof root.validarApi === "function" ? root.validarApi(u, { modo }) : { ok: false, motivo: "falta api_stand.js" });
+    const info = () => (typeof root.apiStandInfo === "function" ? root.apiStandInfo() : { url: apiBase(), origen: "—" });
     let guardada = ""; try { guardada = localStorage.getItem("aiflu_api") || ""; } catch (e) { /* nada */ }
     inp.value = guardada || apiBase();
     const pintarActual = () => {
-      const q = new URLSearchParams(location.search).get("api");
-      const usada = apiBase();
-      const origen = !usada ? "ninguna (modo autónomo)" : q ? "parámetro ?api=" : (() => { try { return localStorage.getItem("aiflu_api") ? "guardada en este móvil" : sessionStorage.getItem("aiflu_api") ? "enlace de esta sesión" : "constante API_STAND_URL"; } catch (e) { return "constante API_STAND_URL"; } })();
-      $("#cfg-actual").innerHTML = `En uso: <b>${escH(usada || "—")}</b> · origen: ${escH(origen)}`;
-      const u = inp.value.trim().replace(/\/+$/, "");
-      const qr = $("#cfg-qr");
-      if (/^https?:\/\//.test(u) && root.QR) {
-        const enlace = location.origin + location.pathname + "?api=" + encodeURIComponent(u) + "#inicio";
+      const { url, origen } = info();
+      $("#cfg-actual").innerHTML = `En uso: <b>${escH(url || "—")}</b> · origen: ${escH(origen)}`;
+      const v = validar(inp.value, "manual"), vq = v.ok ? validar(v.url, "param") : v, qr = $("#cfg-qr");
+      if (vq.ok && root.QR) {
+        const enlace = location.origin + location.pathname + "?api=" + encodeURIComponent(vq.url) + "#inicio";
         qr.innerHTML = root.QR.svg(enlace, { ecl: "M", border: 2 }) + `<span class="small mut">Escanéalo con otro móvil para configurarlo al instante</span>`;
-      } else qr.innerHTML = "";
-      const mixto = location.protocol === "https:" && /^http:\/\//.test(u) && !/^http:\/\/(localhost|127\.)/.test(u);
-      $("#cfg-salud").innerHTML = mixto ? "⚠️ Esta web va por https: el servidor también debe ser https (usa la URL del túnel cloudflared)." : "";
+      } else qr.innerHTML = v.ok ? `<span class="small mut">El QR de configuración solo se genera para túneles https://….trycloudflare.com (los únicos que admite ?api=).</span>` : "";
+      return v;
     };
-    const valida = (u) => /^https?:\/\/[^\s"'<>]+$/i.test(u);
     $("#cfg-probar").onclick = async () => {
-      const u = inp.value.trim().replace(/\/+$/, "");
-      if (!valida(u)) { $("#cfg-salud").textContent = "Escribe una URL que empiece por https://"; return; }
-      $("#cfg-salud").textContent = "Probando…";
+      const v = validar(inp.value, "manual");
+      if (!v.ok) { salud.textContent = "❌ " + v.motivo; return; }
+      salud.textContent = "Probando…";
       try {
-        const j = await pedir(u + "/api/health", { timeout: 6000 });
+        const j = await pedir(v.url + "/api/health", { timeout: 6000 });
         const nube = (j.proveedores || []).filter((p) => p.configurado).map((p) => p.nombre);
         const lm = j.lmstudio || {};
-        $("#cfg-salud").innerHTML = `✅ Servidor del stand v${escH(j.version)} · IA en la nube: <b>${escH(nube.join(", ") || "ninguna")}</b> · LM Studio: <b>${lm.modelo ? escH(lm.modelo) : lm.activo ? "activo sin modelo" : "no responde"}</b>${lm.aviso ? `<br><span class="mut">${escH(lm.aviso)}</span>` : ""}`;
-      } catch (e) { $("#cfg-salud").textContent = "❌ No responde: " + e.message; }
+        salud.innerHTML = `✅ Servidor del stand v${escH(j.version)} · IA en la nube: <b>${escH(nube.join(", ") || "ninguna")}</b> · LM Studio: <b>${lm.modelo ? escH(lm.modelo) : lm.activo ? "activo sin modelo" : "no responde"}</b>${lm.aviso ? `<br><span class="mut">${escH(lm.aviso)}</span>` : ""}`;
+      } catch (e) { salud.textContent = "❌ No responde: " + e.message; }
     };
     $("#cfg-guardar").onclick = () => {
-      const u = inp.value.trim().replace(/\/+$/, "");
-      if (!valida(u)) { $("#cfg-salud").textContent = "URL no válida"; return; }
-      try { localStorage.setItem("aiflu_api", u); sessionStorage.removeItem("aiflu_api"); } catch (e) { /* nada */ }
-      pintarActual(); $("#cfg-salud").textContent = "Guardada en este dispositivo. Recarga la experiencia para usarla.";
+      const r = root.guardarApiStand ? root.guardarApiStand(inp.value) : { ok: false, motivo: "falta api_stand.js" };
+      if (!r.ok) { salud.textContent = "❌ " + r.motivo; return; }
+      inp.value = r.url; pintarActual();     // ?api= ya fuera de la barra y destino efectivo actualizado
+      salud.textContent = r.guardada ? "✅ Guardada en este móvil y ya en uso en esta pestaña." : "✅ En uso en esta pestaña (el navegador no deja guardarla en el móvil).";
     };
     $("#cfg-borrar").onclick = () => {
-      try { localStorage.removeItem("aiflu_api"); sessionStorage.removeItem("aiflu_api"); } catch (e) { /* nada */ }
-      inp.value = ""; pintarActual(); $("#cfg-salud").textContent = "Borrada: modo autónomo.";
+      const m = root.borrarApiStand ? root.borrarApiStand() : { url: "" };
+      inp.value = ""; pintarActual();
+      salud.textContent = m.url ? "Borrada: se usa la URL fija de la web (API_STAND_URL)." : "Borrada: modo autónomo (respaldos deterministas).";
     };
-    inp.oninput = pintarActual;
-    const alCerrar = () => { if (location.hash === "#config") history.replaceState(null, "", "#inicio"); };   // recargar no reabre el panel
+    inp.oninput = () => { const v = pintarActual(); salud.textContent = inp.value.trim() && !v.ok ? "⚠️ " + v.motivo : ""; };
+    const alCerrar = () => { if (location.hash === "#config") history.replaceState(history.state, "", "#inicio"); };   // recargar no reabre el panel
     dlg.onclose = alCerrar; dlg.oncancel = alCerrar;
     $("form", dlg).onsubmit = () => setTimeout(alCerrar, 0);
+    salud.textContent = "";
     pintarActual();
     if (!dlg.open) dlg.showModal();
   }

@@ -192,6 +192,7 @@
   /* ======================= Interfaz ======================= */
   const $ = C.$, $$ = C.$$;
   let M = null, A = null, IA = null, estadoIA = "", P = null, retardo = null, cursorIdx = null;
+  let nAuditoria = 0, auditando = false, motivoPendiente = "";   // revisión de la auditoría en curso (carreras)
 
   function leer() {
     const ramaId = $("#f-rama").value, zonaId = $("#f-zona").value;
@@ -221,7 +222,16 @@
       ],
     });
   }
-  function pintar() {
+  /* El comité visible (o el que está deliberando) deja de valer en cuanto cambia el plan o llegan datos macro */
+  function invalidarComite(motivo) {
+    if (!IA && !auditando) return;
+    IA = null; estadoIA = ""; auditando = false;
+    $("#f-agentes").innerHTML = "";
+    $("#f-auditar").disabled = false;
+    $("#f-ia-modo").textContent = motivo === "macro" ? "Han llegado datos nuevos del BCE/Eurostat: vuelve a pulsar «Auditar mi plan»."
+      : "Has cambiado el plan: vuelve a pulsar «Auditar mi plan».";
+  }
+  function pintar(motivo = "plan") {
     P = leer();
     A = analizar(P, macroValores());
     const r = A.res, aE = anioDeMes(r.entrada.mes), esf = (r.esfuerzo || 0) * 100;
@@ -243,9 +253,16 @@
       <div class="s-barra2"><span>Sin máster</span><i style="width:${Math.max(3, (100 * Math.abs(sin)) / mx)}%;background:#38e1ff"></i><span>${eur(sin)}</span></div>
       <span class="small mut">Ingresos acumulados 2026–2036: ${eur(A.master.ingCon)} con máster vs ${eur(A.master.ingSin)} sin él. ${A.master.breakEven ? `En patrimonio, el máster (${eur(P.costeMaster)}) se recupera en ${A.master.breakEven}.` : A.master.breakEvenIngresos ? `En ingresos se recupera en ${A.master.breakEvenIngresos}; en patrimonio, después de 2036 (la subida de sueldo se ahorra solo en tu ${P.ahorroPct} %).` : "Con estos datos el máster no se recupera antes de 2036: su retorno llega a lo largo de toda la carrera."} Supuestos: prima salarial +${num(P.rama.prima * 100, 0)} % y un 25 % menos de riesgo de paro.</span></div>`;
     $("#f-fan-nota").textContent = `Patrimonio neto en euros de hoy · ${r.N === 1000 ? "1.000" : num(r.N)} trayectorias × 120 meses · toca el gráfico para ver cada año. Vivienda objetivo: ${M2} m² a ${eur(P.zona.m2)}/m² (${P.zona.fm2}).`;
-    if (IA) { IA = null; estadoIA = ""; $("#f-agentes").innerHTML = ""; $("#f-ia-modo").textContent = "Has cambiado el plan: vuelve a pulsar «Auditar mi plan»."; }
+    invalidarComite(motivo);      // A ha cambiado: cualquier comité anterior es de otro plan
   }
-  const programar = () => { clearTimeout(retardo); retardo = setTimeout(pintar, 60); };
+  /* Se usa también como manejador de eventos (recibe Event, valores de botones…): solo «macro» es especial.
+     El aviso dice «macro» solo si en este lote no hubo también un cambio del alumno. */
+  const programar = (motivo) => {
+    const m = motivo === "macro" ? "macro" : "plan";
+    if (m === "plan" || !motivoPendiente) motivoPendiente = m;
+    clearTimeout(retardo);
+    retardo = setTimeout(() => { const m = motivoPendiente; motivoPendiente = ""; pintar(m || "plan"); }, 60);
+  };
 
   function cuerpoIA() {
     const r = A.res, m = macroValores();
@@ -261,21 +278,28 @@
   }
   async function auditar() {
     const btn = $("#f-auditar"); btn.disabled = true;
-    const fijo = { p: P, a: A };
-    const det = comite(P, A, macroValores());
-    $("#f-agentes").innerHTML = `<p class="s-pensando">🤖 El comité está debatiendo tu plan…</p>`;
-    const usarDet = (motivo) => { IA = det; estadoIA = motivo; C.tarjetasAgentes($("#f-agentes"), det.agentes, { consenso: det.consenso, origen: motivo }); };
-    const r = await C.iaPost("/api/futuro", cuerpoIA(), {
-      alTardar: (j) => {
-        if (!j || fijo.a !== A) return;
-        IA = j.resultado; estadoIA = C.origenIA(j) + " · llegó después del veredicto rápido";
-        C.tarjetasAgentes($("#f-agentes"), j.resultado.agentes, { consenso: j.resultado.consenso, origen: estadoIA });
-      },
-    });
-    if (r.modo === "ia") { IA = r.j.resultado; estadoIA = C.origenIA(r.j); C.tarjetasAgentes($("#f-agentes"), IA.agentes, { consenso: IA.consenso, origen: estadoIA }); }
-    else usarDet(C.RESPALDO[r.modo] || C.RESPALDO.error);
-    $("#f-ia-modo").textContent = "";
-    btn.disabled = false;
+    const fijo = { p: P, a: A }, yo = ++nAuditoria;
+    const vigente = () => fijo.a === A && yo === nAuditoria;     // mismo plan y ninguna auditoría posterior
+    try {
+      const det = comite(P, A, macroValores()), cuerpo = cuerpoIA();
+      IA = null; estadoIA = ""; auditando = true;
+      $("#f-ia-modo").textContent = "";
+      $("#f-agentes").innerHTML = `<p class="s-pensando">🤖 El comité está debatiendo tu plan…</p>`;
+      const r = await C.iaPost("/api/futuro", cuerpo, {
+        alTardar: (j) => {
+          if (!j || !vigente()) return;
+          IA = j.resultado; estadoIA = C.origenIA(j) + " · llegó después del veredicto rápido";
+          C.tarjetasAgentes($("#f-agentes"), j.resultado.agentes, { consenso: j.resultado.consenso, origen: estadoIA });
+        },
+      });
+      if (!vigente()) return;           // el plan cambió mientras se esperaba: no se pinta nada (tampoco el determinista)
+      auditando = false;
+      if (r.modo === "ia") { IA = r.j.resultado; estadoIA = C.origenIA(r.j); }
+      else { IA = det; estadoIA = C.RESPALDO[r.modo] || C.RESPALDO.error; }
+      C.tarjetasAgentes($("#f-agentes"), IA.agentes, { consenso: IA.consenso, origen: estadoIA });
+    } finally {
+      if (yo === nAuditoria) { auditando = false; btn.disabled = false; }
+    }
   }
 
   function hojaDeRuta() {
@@ -339,7 +363,7 @@
       if (precio("Centro")) ZONAS.centro.m2 = precio("Centro");
       const per = ["Villaverde", "Usera", "Puente de Vallecas", "Carabanchel", "Latina", "Villa de Vallecas"].map(precio).filter(Boolean);
       if (per.length) ZONAS.periferia.m2 = C.mediana(per);
-      if (M) pintar();
+      if (M) programar("plan");
     }).catch(() => {});
     // Se simula al instante con valores de partida y se actualiza serie a serie según responden BCE y Eurostat
     const CLAVES = ["euribor", "hipotecas", "deposito", "inflacion", "emancipacion", "vivienda_precio"];
@@ -347,7 +371,7 @@
     const pintarMacro = () => { $("#f-macro").innerHTML = C.badgesMacro(M, { emancipacion: (v) => num(v, 1) + " años", vivienda_precio: (v) => (v >= 0 ? "+" : "") + pct(v, 1) }); };
     pintarMacro();
     pintar();
-    await Promise.all(CLAVES.map((k) => C.datoMacro(k).then((v) => { M[k] = v; pintarMacro(); programar(); })));
+    await Promise.all(CLAVES.map((k) => C.datoMacro(k).then((v) => { M[k] = v; pintarMacro(); programar("macro"); })));
   }
   C.futuro = iniciar;
   Object.assign(C, { FUTURO: API, futuroHoja: () => hojaDeRuta() });

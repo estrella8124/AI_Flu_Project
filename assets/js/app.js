@@ -95,7 +95,7 @@ let _rt; const onResize = (fn) => window.addEventListener("resize", () => { clea
    ROUTER: #inicio, #futuro, #radar-tfg, #negocio (experiencias en vivo), #p1..#p6 (anclas de los QR),
    #pN/sim (pestaña de simulación), #proyectos / #mas / #en-vivo (bloques de la portada) y #config (panel del stand)
    ===================================================================== */
-const ASSET_V = "20261217b";
+const ASSET_V = "20261217c";
 const inits = {}, simInits = {}, done = new Set();
 const VISTAS = /^(p[1-6]|futuro|radar-tfg|negocio)$/, ANCLAS = new Set(["mas", "proyectos", "en-vivo"]);
 function route() {
@@ -319,12 +319,15 @@ simInits.p3 = async () => {
   $("#mapWrap").addEventListener("click", (e) => { const p = e.target.closest("path"); if (!p) return; sel.value = sel.value === p.dataset.i ? "-1" : p.dataset.i; run(); });
   sel.addEventListener("change", () => run());
   const rentaMedia = median(DI.renta.map((r) => r[0]).filter(Boolean));
-  let last = null;
+  let last = null, revFiltros = 0;   // revisión de los filtros: un dictamen solo vale para los filtros con que se pidió
   function filtrar() {
     const d = +sel.value, pre = +$("#s3pre").value, a = +$("#s3min").value, b = Math.max(a, +$("#s3max").value);
     return { d, pre, a, b, m: F.filter((f) => f[5] <= pre && f[3] >= a && f[3] <= b && (d < 0 || f[0] === d)) };
   }
   function run() {
+    revFiltros++;
+    const box = $("#d3");
+    if (!box.hidden) { box.hidden = true; box.textContent = ""; $("#p3iaModo").textContent = modoIA() + " Has cambiado los filtros: vuelve a pedir el dictamen."; }
     const { d, pre, a, b, m } = filtrar();
     // coropletas: €/m² mediano de lo que encaja (gris si no hay oferta)
     const by = DI.nombres.map(() => []);
@@ -357,32 +360,42 @@ simInits.p3 = async () => {
       moran_I: +V.moran[0] };
   }
   sliders([["s3pre", "o3pre", eur], ["s3min", "o3min", (v) => v + " m²"], ["s3max", "o3max", (v) => v + " m²"], ["s3ren", "o3ren", eur]], run);
-  const API = typeof apiStand === "function" ? apiStand() : "";
-  $("#p3iaModo").textContent = API ? "Conectado al servidor IA del stand." : WORKER_URL ? "Conectado a la IA (Cloudflare Worker)." : "Modo local: no hay servidor IA configurado, el dictamen se genera en tu móvil.";
+  const apiP3 = () => (typeof apiStand === "function" ? apiStand() : "");     // se lee en cada uso: #config cambia el destino al momento
+  const modoIA = () => (apiP3() ? "Conectado al servidor IA del stand." : WORKER_URL ? "Conectado a la IA (Cloudflare Worker)." : "Modo local: no hay servidor IA configurado, el dictamen se genera en tu móvil.");
+  $("#p3iaModo").textContent = modoIA();
   $("#b3ia").onclick = async () => {
-    const box = $("#d3"); box.hidden = false; box.textContent = "Analizando tu búsqueda…";
-    let txt = null;
-    if (API) { // servidor del stand (/api/vivienda, compatible con el Worker)
-      try {
-        const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 30000);
-        const r = await fetch(API + "/api/vivienda", { method: "POST", headers: { "Content-Type": "application/json" }, signal: ctl.signal,
-          body: JSON.stringify({ datos: last }) });
-        clearTimeout(to);
-        const j = await r.json(); txt = j.texto || null;
-        if (txt) txt = `🤖 Dictamen IA (${j.proveedor || "stand"}):\n\n` + txt;
-      } catch (e) { console.warn("Servidor del stand no disponible para el dictamen", e); }
-    }
-    if (!txt && WORKER_URL) {
-      try {
-        const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 20000);
-        const r = await fetch(WORKER_URL, { method: "POST", headers: { "Content-Type": "application/json" }, signal: ctl.signal,
-          body: JSON.stringify({ prompt: promptIA(last) }) });
-        clearTimeout(to);
-        const j = await r.json(); txt = j.texto || null;
-        if (txt) txt = "🤖 Dictamen IA (Gemini):\n\n" + txt;
-      } catch (e) { console.warn("Worker no disponible, uso el dictamen local", e); }
-    }
-    box.textContent = txt || dictamenLocal(last);
+    const box = $("#d3"), btn = $("#b3ia"), yo = revFiltros, datos = last, API = apiP3();
+    $("#p3iaModo").textContent = modoIA();
+    box.hidden = false;
+    if (!datos || !datos.n) { box.textContent = dictamenLocal(datos); return; }   // 0 viviendas: se resuelve aquí, sin IA
+    box.textContent = "Analizando tu búsqueda…";
+    btn.disabled = true;
+    try {
+      let txt = null;
+      if (API) { // servidor del stand (/api/vivienda, compatible con el Worker)
+        try {
+          const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 30000);
+          const r = await fetch(API + "/api/vivienda", { method: "POST", headers: { "Content-Type": "application/json" }, signal: ctl.signal,
+            body: JSON.stringify({ datos }) });
+          clearTimeout(to);
+          const j = await r.json(); txt = j.texto || null;
+          if (txt) txt = `🤖 Dictamen IA (${j.proveedor || "stand"}):\n\n` + txt;
+        } catch (e) { console.warn("Servidor del stand no disponible para el dictamen", e); }
+      }
+      if (yo !== revFiltros) return;         // filtros cambiados mientras se esperaba: respuesta obsoleta
+      if (!txt && WORKER_URL) {
+        try {
+          const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 20000);
+          const r = await fetch(WORKER_URL, { method: "POST", headers: { "Content-Type": "application/json" }, signal: ctl.signal,
+            body: JSON.stringify({ prompt: promptIA(datos) }) });
+          clearTimeout(to);
+          const j = await r.json(); txt = j.texto || null;
+          if (txt) txt = "🤖 Dictamen IA (Gemini):\n\n" + txt;
+        } catch (e) { console.warn("Worker no disponible, uso el dictamen local", e); }
+      }
+      if (yo !== revFiltros) return;
+      box.textContent = txt || dictamenLocal(datos);
+    } finally { btn.disabled = false; }
   };
   run();
 };

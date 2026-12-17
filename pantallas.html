@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI Flu Project · Pantallas 16:9</title>
 <script>
-const BASE_URL = "https://TU-USUARIO.github.io/AI_Flu_Project/";  // ← CAMBIA ESTO: URL de tu GitHub Pages (con / final). También: ?base=https://...
+const BASE_URL = "https://estrella8124.github.io/AI_Flu_Project/";  // URL pública (GitHub Pages, con / final). También: ?base=https://...
+/* Si la página ya se sirve por https desde un dominio público (p. ej. otra copia publicada), los QR apuntan a ese mismo sitio;
+   en local (file://, http://localhost, 127.0.0.1) y al exportar se usa BASE_URL. */
 /* Servidor del stand (túnel cloudflared). Si se indica (aquí o con ?api=https://...), los QR llevan ?api= y los móviles
    que escanean quedan conectados a la IA del stand sin configurar nada. */
 const API_STAND_URL = "";
@@ -17,7 +19,7 @@ const CONFIG = {
   segundos: 10,                              // duración de cada diapositiva
 };
 </script>
-<script src="assets/js/qr.js"></script>
+<script src="assets/js/qr.js?v=20261217c"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{width:100%;height:100%;background:#000;overflow:hidden;cursor:none}
@@ -97,8 +99,17 @@ const SLIDES = [
 
 const qs = new URLSearchParams(location.search);
 const url = (u) => (/^https?:\/\/[^\s"'<>]+$/i.test(u || "") ? u : "");
-const base = (() => { const b = url(qs.get("base")) || BASE_URL; return b.endsWith("/") ? b : b + "/"; })();
-const api = (url(qs.get("api")) || url(API_STAND_URL)).replace(/\/+$/, "");
+const desdeOrigen = () => {
+  try {
+    const u = new URL("./", location.href);
+    return u.protocol === "https:" && !/^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/i.test(u.hostname) && !/\.localhost$/i.test(u.hostname) ? u.href : "";
+  } catch (e) { return ""; }
+};
+const base = (() => { const b = url(qs.get("base")) || desdeOrigen() || BASE_URL; return b.endsWith("/") ? b : b + "/"; })();
+/* ?api= de los QR: solo túneles https://….trycloudflare.com (lo único que la web acepta en ?api=, ver assets/js/api_stand.js) */
+const apiTunel = (u) => { try { const x = new URL(u); return x.protocol === "https:" && /^[a-z0-9-]+\.trycloudflare\.com$/.test(x.hostname) ? x.origin : ""; } catch (e) { return ""; } };
+const api = apiTunel(qs.get("api") || API_STAND_URL);
+if ((qs.get("api") || API_STAND_URL) && !api) console.warn("API del stand ignorada en los QR: debe ser https://….trycloudflare.com");
 const enlace = (ancla) => base + (api ? "?api=" + encodeURIComponent(api) : "") + ancla;
 const qr = (u) => `<div class="qr" data-url="${u}">${QR.svg(u, { ecl: "M", border: 2 })}</div>`;
 const html = SLIDES.map((s, i) => {

@@ -45,6 +45,12 @@
       ")->.c;.c out center tags;" +
       `(nwr(${a})["shop"];nwr(${a})["amenity"~"^(cafe|bar|pub|fast_food|restaurant|ice_cream|bank|pharmacy)$"];)->.t;.t out count;`;
   }
+  /* Cuerpo de /api/proxy/overpass del servidor del stand: JSON estructurado (el servidor construye la consulta Overpass QL
+     y solo admite estas categorías). La consulta directa a Overpass queda como respaldo sin servidor. */
+  function peticionOverpass(lat, lon, catId, radio = RADIO) {
+    if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new Error("coordenadas no válidas");
+    return { lat: +(+lat).toFixed(5), lon: +(+lon).toFixed(5), radio: clamp(Math.round(radio), 50, 1000), categoria: CATS[catId] ? catId : "otro" };
+  }
   function procesar(json, lat, lon, catId) {
     const els = (json && json.elements) || [], cuenta = els.find((e) => e.type === "count");
     const lugares = els.filter((e) => e.type !== "count").map((e) => ({ nombre: (e.tags && (e.tags.name || e.tags.brand)) || "(sin nombre en OSM)",
@@ -122,13 +128,34 @@
     return i < 0 ? null : { nombre: DIST.nombres[i], renta: DIST.renta[i][0], precio_m2: DIST.renta[i][1] };
   }
 
-  const API = { CATS, consultaOverpass, procesar, saturacion, demandaSugerida, economia, jurado, anillosDistritos, distritoMadrid, DIAS, RADIO };
+  const API = { CATS, consultaOverpass, peticionOverpass, procesar, saturacion, demandaSugerida, economia, jurado, anillosDistritos, distritoMadrid, DIAS, RADIO };
   if (NODE) { module.exports = API; return; }
 
   /* ======================= Interfaz ======================= */
   const $ = C.$, $$ = C.$$;
-  const S = { lat: null, lon: null, cat: "cafeteria", ov: null, res: null, lugar: {}, shocks: {}, tipo: null, ia: null, iaOrigen: "", consulta: 0 };
+  /* S.rev: revisión de TODO lo que entra en el veredicto (ubicación, categoría, costes, demanda, shocks, tipo del BCE).
+     Cada cambio la sube e invalida el jurado; las respuestas y la ficha solo valen para su revisión. */
+  const S = { lat: null, lon: null, cat: "cafeteria", ov: null, res: null, lugar: {}, shocks: {}, tipo: null, ia: null, iaRev: -1, iaOrigen: "", consulta: 0, rev: 0, ajuste: null };
   let mapa = null, capa = null, DIST = null, ANILLOS = null, OFF = null;
+
+  function invalidar(motivo = "") {
+    S.rev++;
+    const habia = S.ia || $("#n-agentes").innerHTML;
+    S.ia = null; S.iaRev = -1; S.iaOrigen = "";
+    if (habia) {
+      $("#n-agentes").innerHTML = "";
+      $("#n-ia-modo").textContent = motivo ? `Has cambiado ${motivo}: vuelve a pulsar «Pasar por el Jurado».` : "";
+    }
+    $("#n-jurado").disabled = !S.res;
+  }
+  function botones(activos) { $("#n-jurado").disabled = !activos; $("#n-pdf").disabled = !activos; }
+  function dibujarPunto(lat, lon, centrar) {
+    if (!mapa) return;
+    capa.clearLayers();
+    const circulo = root.L.circle([lat, lon], { radius: RADIO, color: "#38e1ff", weight: 2, dashArray: "6 6", fillOpacity: 0.05 }).addTo(capa);
+    root.L.circleMarker([lat, lon], { radius: 9, color: "#000", weight: 2, fillColor: "#ffd23f", fillOpacity: 1 }).addTo(capa);
+    mapa.fitBounds(circulo.getBounds(), { padding: [10, 10], animate: !centrar });   // siempre se ve el radio completo de 500 m
+  }
 
   function cargarLeaflet() {
     const fuentes = [["https://unpkg.com/leaflet@1.9.4/dist/", "unpkg"], ["https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/", "jsdelivr"]];
@@ -163,16 +190,19 @@
       <text x="${cx}" y="${h - 6}" text-anchor="middle" font-size="11" fill="${tx}">Radio ${RADIO} m · anillo interior ${RADIO / 2} m</text></svg>`;
   }
 
-  async function overpass(lat, lon) {
+  async function overpass(lat, lon, catId) {
     const q = consultaOverpass(lat, lon), clave = "ovp:" + lat.toFixed(4) + "," + lon.toFixed(4), valido = (d) => { if (!d || !Array.isArray(d.elements)) throw new Error("respuesta no válida"); return d; };
     if (!C.OPC.offline) {
       const c = C.cache.get(clave);
       if (c) return { datos: c.v, estado: "cache", origen: c.o || "", consultado: new Date(c.t) };
       const api = C.apiBase(), t0 = performance.now(), cuerpo = () => new URLSearchParams({ data: q });
       let directo = !api;
-      if (api) {
-        try { const d = valido(await C.pedir(api + "/api/proxy/overpass", { metodo: "POST", cuerpo: cuerpo(), timeout: 46000 })); C.cache.set(clave, d, "stand"); return { datos: d, estado: "vivo", origen: "stand", consultado: new Date() }; }
-        catch (e) { directo = performance.now() - t0 < 5000; }          // el túnel no responde: se prueba directo
+      if (api) {      // servidor del stand: solo JSON estructurado {lat, lon, radio, categoria}
+        try {
+          const d = valido(await C.pedir(api + "/api/proxy/overpass", { metodo: "POST", cuerpo: JSON.stringify(peticionOverpass(lat, lon, catId)),
+            cabeceras: { "Content-Type": "application/json" }, timeout: 46000 }));
+          C.cache.set(clave, d, "stand"); return { datos: d, estado: "vivo", origen: "stand", consultado: new Date() };
+        } catch (e) { directo = performance.now() - t0 < 5000; }          // el túnel no responde: se prueba directo
       }
       if (directo) {
         const intento = async (url) => {
@@ -224,29 +254,38 @@
 
   async function analizar(lat, lon, { centrar = false } = {}) {
     const yo = ++S.consulta;
-    S.lat = lat; S.lon = lon; S.ia = null; $("#n-agentes").innerHTML = ""; $("#n-ia-modo").textContent = "";
-    if (mapa) {
-      capa.clearLayers();
-      const circulo = root.L.circle([lat, lon], { radius: RADIO, color: "#38e1ff", weight: 2, dashArray: "6 6", fillOpacity: 0.05 }).addTo(capa);
-      root.L.circleMarker([lat, lon], { radius: 9, color: "#000", weight: 2, fillColor: "#ffd23f", fillOpacity: 1 }).addTo(capa);
-      mapa.fitBounds(circulo.getBounds(), { padding: [10, 10], animate: !centrar });   // siempre se ve el radio completo de 500 m
-    }
+    // punto nuevo: los datos del anterior dejan de valer YA (jurado y ficha deshabilitados hasta tener los nuevos)
+    S.lat = lat; S.lon = lon; S.ov = null; S.res = null; S.eco = null; S.sat = null; S.estres = null; S.ajuste = null; S.lugar = {};
+    invalidar(); botones(false);
+    $("#n-ia-modo").textContent = "";
+    ["#n-sat", "#n-kpis", "#n-lista"].forEach((id) => { $(id).innerHTML = ""; });
+    const cv = $("#n-flujo"); if (cv && cv.getContext) cv.getContext("2d").clearRect(0, 0, cv.width, cv.height);
+    dibujarPunto(lat, lon, centrar);
     $("#n-estado").innerHTML = C.badge("cargando", "Consultando OpenStreetMap (Overpass): suele tardar 5–30 s…") + (S.tipo ? "" : C.badge("cargando", "BCE…"));
-    const [ov, lugar] = await Promise.all([overpass(lat, lon).catch((e) => ({ error: e })), lugarDe(lat, lon)]);
+    const [ov, lugar] = await Promise.all([overpass(lat, lon, S.cat).catch((e) => ({ error: e })), lugarDe(lat, lon)]);
     if (yo !== S.consulta) return;
-    S.lugar = lugar;
     if (ov.error) {
-      S.ov = null; S.res = null;
+      S.lugar = lugar;
       $("#n-estado").innerHTML = C.badge("error", ov.error.message) + `<button class="s-chip" id="n-reintentar">↻ Reintentar</button>`;
       $("#n-reintentar").onclick = () => analizar(lat, lon);
       return;
     }
-    if (ov.ajuste) { S.lat = ov.ajuste.lat; S.lon = ov.ajuste.lon; }
+    if (ov.ajuste) {
+      // Respaldo offline por cercanía (≤ 250 m): marcador, círculo, coordenadas, dirección y distrito pasan JUNTOS al punto de referencia
+      const a = ov.ajuste, d = Math.round(a.d);
+      const l2 = d > 0 ? await lugarDe(a.lat, a.lon) : lugar;
+      if (yo !== S.consulta) return;
+      S.lat = a.lat; S.lon = a.lon;
+      S.lugar = { ...l2, direccion: l2.direccion || a.nombre, municipio: l2.municipio || a.municipio || "" };
+      S.ajuste = { d, nombre: a.nombre };
+      if (d > 0) dibujarPunto(a.lat, a.lon, true);
+    } else S.lugar = lugar;
     S.ov = ov;
     calcular(true);
   }
   function calcular(nuevoPunto = false) {
     if (!S.ov) return;
+    invalidar(nuevoPunto ? "" : "los números");    // cualquier recálculo cambia lo que el jurado tendría que juzgar
     S.res = procesar(S.ov.datos, S.lat, S.lon, S.cat);
     if (nuevoPunto) valoresPorDefecto();
     const c = CATS[S.cat], res = S.res, sat = saturacion(S.cat, res.n, res.total);
@@ -264,7 +303,8 @@
     $("#n-estado").innerHTML = C.badge(ov.estado, `OpenStreetMap: ${res.lugares} locales · ${C.ROTULO[ov.estado]}${ov.estado === "offline" ? " (" + escH(ov.origen) + ", " + ov.consultado.toLocaleDateString("es-ES") + ")" : ""}`) +
       (S.tipo ? C.badge(S.tipo.estado, `BCE préstamos a empresas: ${pct(S.tipo.valor, 2)} · ${C.periodoBonito(S.tipo.periodo)}`) : "") +
       (S.lugar.madrid ? C.badge("vivo", `${S.lugar.distrito}: ${eur(S.lugar.precio_m2)}/m² · renta ${eur(S.lugar.renta_hogar)} (proyecto 3)`) : "") +
-      C.badge("vivo", "📍 " + lugarTxt);
+      C.badge("vivo", "📍 " + lugarTxt) +
+      (S.ajuste && S.ajuste.d > 0 ? C.badge("offline", `📍 Ajustado ${S.ajuste.d} m al punto de referencia offline «${S.ajuste.nombre}»`) : "");
     $("#n-sat").innerHTML = `<div class="s-saturacion"><b>Índice de Saturación Local: <span class="pill ${sat.nivel === "bajo" ? "ok" : sat.nivel === "medio" ? "mid" : "bad"}">${sat.nivel.toUpperCase()}</span></b>
       <div class="s-medidor"><i style="left:${(sat.posicion * 100).toFixed(1)}%"></i></div>
       <span class="small">${c.usarTotal ? `${res.total} comercios y locales de hostelería` : `${res.n} ${c.plural}`} en ${RADIO} m (≈ ${num(sat.densidad, 0)}/km²)${!c.usarTotal && res.total ? ` · ${num(sat.cuota, 0)} % de los ${res.total} comercios y locales del entorno` : ""}. Umbrales orientativos: medio ≥ ${sat.umbral[0]}, alto ≥ ${sat.umbral[1]}.</span></div>`;
@@ -283,36 +323,43 @@
       { nombre: "Con los 3 shocks", color: "#ff5d73", datos: estres.flujo, ancho: 1.6, guiones: [6, 4] }] });
     $("#n-lista").innerHTML = c.usarTotal ? `<li>Para «otro» contamos todos los comercios del entorno (${res.total}).</li>`
       : res.comp.slice(0, 12).map((x) => `<li>${escH(x.nombre)} · <b>${x.d} m</b></li>`).join("") || `<li>Ningún ${escH(c.nombre.toLowerCase())} en ${RADIO} m según OpenStreetMap.</li>`;
+    botones(true);
   }
 
   async function pasarJurado() {
-    if (!S.res) { $("#n-ia-modo").textContent = "Primero pincha un punto del mapa."; return; }
+    if (!S.res || !S.eco) { $("#n-ia-modo").textContent = "Primero pincha un punto del mapa."; return; }
     const btn = $("#n-jurado"); btn.disabled = true;
-    const c = CATS[S.cat], lugarTxt = [S.lugar.direccion, S.lugar.municipio].filter(Boolean).join(", ") || "este punto";
-    const det = jurado({ cat: S.cat, eco: S.eco, estres: S.estres, sat: S.sat, comp: S.res.comp, n: S.res.n, lugar: lugarTxt, tipo: S.tipo ? S.tipo.valor : 3.8 });
-    const cuerpo = { negocio: c.nombre, ubicacion: { lat: S.lat, lon: S.lon, municipio: S.lugar.municipio || null, distrito: S.lugar.distrito || null, direccion: S.lugar.direccion || null,
-        precio_m2: S.lugar.precio_m2, renta_hogar: S.lugar.renta_hogar },
-      competidores: { n: S.res.n, indice: S.sat.nivel, radio_m: RADIO, actividad_total: S.res.total, cercanos: S.res.comp.slice(0, 8).map((x) => ({ nombre: x.nombre.slice(0, 110), distancia_m: x.d })) },
-      economia: { inversion: Math.round(+$("#n-inv").value), alquiler: Math.round(S.eco.alquiler), ticket: +$("#n-tic").value, unidad: c.suscripcion ? c.unidad + "/mes" : "clientes/día",
-        punto_muerto_dia: S.eco.pmDia != null ? Math.round(S.eco.pmDia) : null, punto_muerto_mes: Math.round(S.eco.pmMes), clientes_esperados_dia: c.suscripcion ? null : +$("#n-cli").value,
-        margen_seguridad: +S.eco.margenSeg.toFixed(2), meses_recuperacion: S.eco.meses, tipo_bce: S.tipo ? S.tipo.valor : null, costes_fijos_mes: Math.round(S.eco.fijos) },
-      shocks: Object.keys(S.shocks).filter((k) => S.shocks[k]).map((k) => $(`#n-shocks [data-shock="${k}"]`).textContent) };
-    $("#n-agentes").innerHTML = `<p class="s-pensando">🦈 El jurado está deliberando…</p>`;
-    const yo = S.consulta;
-    const pintar = (res, origen) => { S.ia = res; S.iaOrigen = origen; C.tarjetasAgentes($("#n-agentes"), res.jurado, { votos: true, consenso: res.veredicto, origen }); };
-    const r = await C.iaPost("/api/negocio", cuerpo, { alTardar: (j) => { if (j && yo === S.consulta) pintar(j.resultado, C.origenIA(j) + " · llegó después del veredicto rápido"); } });
-    if (r.modo === "ia") pintar(r.j.resultado, C.origenIA(r.j));
-    else pintar(det, (C.RESPALDO[r.modo] || C.RESPALDO.error) + " Votos calculados con los datos reales de esta calle.");
-    btn.disabled = false;
+    const yo = S.rev, vigente = () => yo === S.rev;
+    try {
+      const c = CATS[S.cat], lugarTxt = [S.lugar.direccion, S.lugar.municipio].filter(Boolean).join(", ") || "este punto";
+      const det = jurado({ cat: S.cat, eco: S.eco, estres: S.estres, sat: S.sat, comp: S.res.comp, n: S.res.n, lugar: lugarTxt, tipo: S.tipo ? S.tipo.valor : 3.8 });
+      const cuerpo = { negocio: c.nombre, ubicacion: { lat: S.lat, lon: S.lon, municipio: S.lugar.municipio || null, distrito: S.lugar.distrito || null, direccion: S.lugar.direccion || null,
+          precio_m2: S.lugar.precio_m2, renta_hogar: S.lugar.renta_hogar },
+        competidores: { n: S.res.n, indice: S.sat.nivel, radio_m: RADIO, actividad_total: S.res.total, cercanos: S.res.comp.slice(0, 8).map((x) => ({ nombre: x.nombre.slice(0, 110), distancia_m: x.d })) },
+        economia: { inversion: Math.round(+$("#n-inv").value), alquiler: Math.round(S.eco.alquiler), ticket: +$("#n-tic").value, unidad: c.suscripcion ? c.unidad + "/mes" : "clientes/día",
+          punto_muerto_dia: S.eco.pmDia != null ? Math.round(S.eco.pmDia) : null, punto_muerto_mes: Math.round(S.eco.pmMes), clientes_esperados_dia: c.suscripcion ? null : +$("#n-cli").value,
+          margen_seguridad: +S.eco.margenSeg.toFixed(2), meses_recuperacion: S.eco.meses, tipo_bce: S.tipo ? S.tipo.valor : null, costes_fijos_mes: Math.round(S.eco.fijos) },
+        shocks: Object.keys(S.shocks).filter((k) => S.shocks[k]).map((k) => $(`#n-shocks [data-shock="${k}"]`).textContent) };
+      $("#n-ia-modo").textContent = "";
+      $("#n-agentes").innerHTML = `<p class="s-pensando">🦈 El jurado está deliberando…</p>`;
+      const pintar = (res, origen) => { S.ia = res; S.iaRev = yo; S.iaOrigen = origen; C.tarjetasAgentes($("#n-agentes"), res.jurado, { votos: true, consenso: res.veredicto, origen }); };
+      const r = await C.iaPost("/api/negocio", cuerpo, { alTardar: (j) => { if (j && vigente()) pintar(j.resultado, C.origenIA(j) + " · llegó después del veredicto rápido"); } });
+      if (!vigente()) return;           // algo cambió mientras deliberaba: ese veredicto ya no es de este negocio
+      if (r.modo === "ia") pintar(r.j.resultado, C.origenIA(r.j));
+      else pintar(det, (C.RESPALDO[r.modo] || C.RESPALDO.error) + " Votos calculados con los datos reales de esta calle.");
+    } finally {
+      btn.disabled = !S.res;
+    }
   }
 
   function ficha() {
     const c = CATS[S.cat], e = S.eco, hoy = new Date().toLocaleDateString("es-ES");
+    const ia = S.ia && S.iaRev === S.rev ? S.ia : null;      // solo el jurado de ESTOS datos
     const cv = document.createElement("canvas");
     C.lineas(cv, { ancho: 700, alto: 260, claro: true, etiquetas: e.flujo.map((_, i) => "m" + (i + 1)), cero: true, yfmt: (v) => num(v / 1000) + "k",
       series: [{ nombre: "Caja acumulada", color: "#b07800", datos: e.flujo, ancho: 3 }, { nombre: "Con los 3 shocks", color: "#c0283c", datos: S.estres.flujo, ancho: 1.6, guiones: [6, 4] }] });
     const lugar = [S.lugar.direccion, S.lugar.distrito ? "distrito " + S.lugar.distrito : "", S.lugar.municipio].filter(Boolean).join(", ");
-    const jur = S.ia ? `<h2>Jurado Shark Tank</h2>${S.ia.jurado.map((m) => `<div class="s-ag"><b>${escH(m.rol)}: ${escH(m.voto)}</b><ul>${m.argumentos.map((a) => `<li>${escH(a)}</li>`).join("")}</ul></div>`).join("")}<p><b>Veredicto:</b> ${escH(S.ia.veredicto)}</p><p class="s-sub">${escH(S.iaOrigen.replace(/<[^>]+>/g, ""))}</p>` : "";
+    const jur = ia ? `<h2>Jurado Shark Tank</h2>${ia.jurado.map((m) => `<div class="s-ag"><b>${escH(m.rol)}: ${escH(m.voto)}</b><ul>${m.argumentos.map((a) => `<li>${escH(a)}</li>`).join("")}</ul></div>`).join("")}<p><b>Veredicto:</b> ${escH(ia.veredicto)}</p><p class="s-sub">${escH(S.iaOrigen.replace(/<[^>]+>/g, ""))}</p>` : "";
     return `<h1>Ficha de Viabilidad · ${escH(c.nombre)}</h1><div class="s-sub">${escH(lugar || "")} (${S.lat.toFixed(5)}, ${S.lon.toFixed(5)}) · AI Flu Project · UAH · ${hoy}</div>
       <h2>Competencia real en ${RADIO} m (OpenStreetMap)</h2><div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">${esquema(S.res, 300, true)}
       <div style="flex:1;min-width:220px"><p><b>Índice de Saturación Local: ${S.sat.nivel.toUpperCase()}</b> · ${c.usarTotal ? S.res.total + " comercios" : S.res.n + " " + c.plural} en ${RADIO} m.</p>
@@ -333,10 +380,11 @@
     C.deslizadores([["n-inv", "o-ninv", (v) => eur(v)], ["n-alq", "o-nalq", (v) => eur(v) + "/mes"], ["n-tic", "o-ntic", (v) => eur(v, v % 1 ? 2 : 0)],
       ["n-cli", "o-ncli", (v) => num(v)], ["n-cv", "o-ncv", (v) => v + " %"], ["n-per", "o-nper", (v) => eur(v)], ["n-sum", "o-nsum", (v) => eur(v)], ["n-fin", "o-nfin", (v) => v + " %"]], () => calcular(false));
     valoresPorDefecto();
-    $("#n-cat").addEventListener("change", () => { S.cat = $("#n-cat").value; if (S.ov) calcular(true); else valoresPorDefecto(); });
-    $("#n-shocks").addEventListener("click", (e) => { const b = e.target.closest("[data-shock]"); if (!b) return; b.classList.toggle("on"); S.shocks[b.dataset.shock] = b.classList.contains("on"); calcular(false); });
+    botones(false);                    // hasta tener datos de un punto
+    $("#n-cat").addEventListener("change", () => { S.cat = $("#n-cat").value; invalidar("la categoría"); if (S.ov) calcular(true); else valoresPorDefecto(); });
+    $("#n-shocks").addEventListener("click", (e) => { const b = e.target.closest("[data-shock]"); if (!b) return; b.classList.toggle("on"); S.shocks[b.dataset.shock] = b.classList.contains("on"); invalidar("los shocks"); calcular(false); });
     $("#n-jurado").onclick = pasarJurado;
-    $("#n-pdf").onclick = () => { if (!S.res) { $("#n-ia-modo").textContent = "Primero pincha un punto del mapa."; return; } C.imprimir("Ficha de Viabilidad · AI Flu Project", ficha()); };
+    $("#n-pdf").onclick = () => { if (!S.res || !S.eco || !S.ov) { $("#n-ia-modo").textContent = "Primero pincha un punto del mapa."; return; } C.imprimir("Ficha de Viabilidad · AI Flu Project", ficha()); };
     $("#n-alcala").onclick = () => (mapa ? mapa.setView(ALCALA, 16) : analizar(...ALCALA));
     $("#n-madrid").onclick = () => (mapa ? mapa.setView(MADRID, 15) : analizar(...MADRID));
     $("#n-buscar-f").addEventListener("submit", async (e) => {
@@ -350,7 +398,7 @@
       } catch (err) { $("#n-sugerencias").innerHTML = `<span class="small mut">El buscador no responde: pincha directamente en el mapa.</span>`; }
     });
     C.cargar("assets/p3_vivienda/distritos.js").then(() => { DIST = root.DIST; ANILLOS = DIST ? anillosDistritos(DIST) : null; }).catch(() => {});
-    C.macro(["empresas"]).then((m) => { S.tipo = m.empresas; if (S.ov) calcular(false); });
+    C.macro(["empresas"]).then((m) => { S.tipo = m.empresas; if (S.ov) { invalidar("el tipo del BCE (acaba de llegar)"); calcular(false); } });
     // puntos rápidos (funcionan en vivo y, sin conexión, con la referencia offline)
     const puntos = [["Pza. Cervantes (Alcalá)", 40.4828, -3.3644], ["C/ Libreros (Alcalá)", 40.4836, -3.3666], ["Puerta del Sol", 40.4169, -3.7039], ["Argüelles", 40.4287, -3.7148], ["Lavapiés", 40.4088, -3.7011]];
     const pres = $("#n-presets"); pres.hidden = false;

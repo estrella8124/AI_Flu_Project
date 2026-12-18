@@ -410,7 +410,7 @@
       if (vq.ok && root.QR) {
         const enlace = location.origin + location.pathname + "?api=" + encodeURIComponent(vq.url) + "#inicio";
         qr.innerHTML = root.QR.svg(enlace, { ecl: "M", border: 2 }) + `<span class="small mut">Escanéalo con otro móvil para configurarlo al instante</span>`;
-      } else qr.innerHTML = v.ok ? `<span class="small mut">El QR de configuración solo se genera para túneles https://….trycloudflare.com (los únicos que admite ?api=).</span>` : "";
+      } else qr.innerHTML = v.ok ? `<span class="small mut">El QR de configuración solo se genera para https://….trycloudflare.com y https://….workers.dev (los únicos que admite ?api=).</span>` : "";
       return v;
     };
     $("#cfg-probar").onclick = async () => {
@@ -433,7 +433,7 @@
     $("#cfg-borrar").onclick = () => {
       const m = root.borrarApiStand ? root.borrarApiStand() : { url: "" };
       inp.value = ""; pintarActual();
-      salud.textContent = m.url ? "Borrada: se usa la URL fija de la web (API_STAND_URL)." : "Borrada: modo autónomo (respaldos deterministas).";
+      salud.textContent = m.url ? "Borrada: se usa la URL fija de la web (API_STAND_URL / DEFAULT_API_STAND)." : "Borrada: modo autónomo (respaldos deterministas).";
     };
     inp.oninput = () => { const v = pintarActual(); salud.textContent = inp.value.trim() && !v.ok ? "⚠️ " + v.motivo : ""; };
     const alCerrar = () => { if (location.hash === "#config") history.replaceState(history.state, "", "#inicio"); };   // recargar no reabre el panel

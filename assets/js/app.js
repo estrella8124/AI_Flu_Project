@@ -95,7 +95,7 @@ let _rt; const onResize = (fn) => window.addEventListener("resize", () => { clea
    ROUTER: #inicio, #futuro, #radar-tfg, #negocio (experiencias en vivo), #p1..#p6 (anclas de los QR),
    #pN/sim (pestaña de simulación), #proyectos / #mas / #en-vivo (bloques de la portada) y #config (panel del stand)
    ===================================================================== */
-const ASSET_V = "20261217c";
+const ASSET_V = "20261217d";
 const inits = {}, simInits = {}, done = new Set();
 const VISTAS = /^(p[1-6]|futuro|radar-tfg|negocio)$/, ANCLAS = new Set(["mas", "proyectos", "en-vivo"]);
 function route() {

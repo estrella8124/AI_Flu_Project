@@ -17,7 +17,7 @@ Web móvil, pantallas en bucle, servidor del stand y exportación para presentar
 | `.env_stand.example` | Plantilla de claves **desechables** del stand (copiar como `.env_stand`). |
 | `tests_stand/` | Tests del servidor (pytest) y del frontend (`node --test`). |
 | `tools/` | `preparar_assets.py` (recursos de los 6 proyectos; paso `p6v6`), `preparar_stand_offline.py`, `capturar_estrellas.py`, `servir_local.py`. |
-| `cloudflare_worker.js` | Opción heredada para el dictamen IA del proyecto 3 (ya no hace falta si hay servidor del stand). |
+| `cloudflare_worker.js` + `wrangler.toml` | **Edición Universidad (24/7 sin ordenador):** el mismo backend en Cloudflare Workers gratis (mismas rutas, cascada de 8 proveedores de IA gratuitos con Workers AI de respaldo, caché y límites). Guía: [`DESPLIEGUE_CLOUDFLARE.md`](DESPLIEGUE_CLOUDFLARE.md). La web lo usa al abrirse si rellenas `DEFAULT_API_STAND` en `index.html`. |
 
 ## Las 3 experiencias en vivo
 
@@ -71,6 +71,7 @@ Comprobación rápida: `http://127.0.0.1:8088/api/health` indica qué proveedore
 .venv_stand\Scripts\python -m pytest tests_stand -v          (servidor: APIs reales, timeouts, IA simulada y real)
 .venv_stand\Scripts\python -m pytest tests_stand -m "not red and not lmstudio"   (sin Internet ni LM Studio)
 node --test tests_stand/frontend.test.cjs                    (Monte Carlo, parsers, APA, BibTeX, punto muerto)
+node --test                                                  (todo lo anterior + Worker de Cloudflare con red simulada)
 ```
 
 ## Seguridad

@@ -13,11 +13,15 @@
      Vacía = modo autónomo: la web llama directamente a las APIs públicas y usa veredictos deterministas.
      Se puede cambiar sin volver a publicar: ?api=https://xxxx.trycloudflare.com en la URL, o 5 toques en el logo / #config
      (cualquier https://; se guarda en el móvil si el navegador lo permite).
-     WORKER_URL: (opcional, heredado) Cloudflare Worker para el dictamen IA del proyecto 3 (ver cloudflare_worker.js). */
+     DEFAULT_API_STAND: URL fija del backend 24/7 en Cloudflare Workers («Edición Universidad», ver DESPLIEGUE_CLOUDFLARE.md),
+     p. ej. "https://aiflu-stand.TU-SUBDOMINIO.workers.dev". Rellena = la web usa la IA nada más abrirse, sin #config ni ?api=.
+     Prioridad: #config guardado en el móvil / ?api= válido  >  API_STAND_URL  >  DEFAULT_API_STAND  >  modo autónomo.
+     WORKER_URL: (opcional, heredado) Worker antiguo solo para el dictamen IA del proyecto 3. */
   const API_STAND_URL = "";
+  const DEFAULT_API_STAND = "https://aiflu-stand.aiflu-uah.workers.dev";
   const WORKER_URL = "";
   /* apiStand(), validarApi() y el panel #config están en assets/js/api_stand.js (validación centralizada con new URL():
-     https:// para remotos; ?api= solo admite túneles https://….trycloudflare.com u orígenes locales en local). */
+     https:// para remotos; ?api= solo admite https://….trycloudflare.com, https://….workers.dev u orígenes locales en local). */
 </script>
 <style>
 :root{--bg:#070a14;--bg2:#0e1426;--card:#121a30;--line:#24304f;--tx:#eef2ff;--mut:#9fb0d6;--acc:#ffd23f;--cy:#38e1ff;--ok:#3ddc97;--bad:#ff5d73;--vio:#a78bfa;--r:16px}
@@ -78,7 +82,7 @@ nav.bottom a i{font-style:normal;font-size:21px;line-height:1.1}nav.bottom a.on{
 footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
 @media (min-width:760px){.two{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}}
 </style>
-<script src="assets/js/api_stand.js?v=20261217c" defer></script>
+<script src="assets/js/api_stand.js?v=20261217d" defer></script>
 <link rel="stylesheet" href="assets/css/stand.css?v=20261217c">
 </head>
 <body>
@@ -471,6 +475,6 @@ footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
 </dialog>
 <div id="print-sheet" aria-hidden="true"></div>
 
-<script src="assets/js/app.js?v=20261217c" defer></script>
+<script src="assets/js/app.js?v=20261217d" defer></script>
 </body>
 </html>

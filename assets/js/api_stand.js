@@ -1,17 +1,20 @@
 /* AI Flu Project · destino del servidor del stand (validación centralizada con new URL()).
    Orden: destino fijado en esta pestaña desde #config  >  ?api= de la URL  >  enlace de esta sesión (sessionStorage)
-          >  guardado en este móvil (localStorage)  >  constante API_STAND_URL de index.html  >  modo autónomo ("").
+          >  guardado en este móvil (localStorage)  >  constante API_STAND_URL de index.html
+          >  DEFAULT_API_STAND de index.html (Worker 24/7 «Edición Universidad»)  >  modo autónomo ("").
+   Con DEFAULT_API_STAND rellena la web funciona nada más abrirse, sin tocar #config ni pegar ?api=.
    Reglas:
    - Remotos: solo https://. http://localhost:* y http://127.0.0.1:* solo si la web está abierta en este mismo equipo.
-   - ?api= (enlaces y QR que circulan): solo túneles https://*.trycloudflare.com (u orígenes locales en local); se
-     guarda el ORIGEN, sin ruta ni parámetros.
+   - ?api= (enlaces y QR que circulan): solo túneles https://*.trycloudflare.com y Workers https://*.workers.dev
+     (u orígenes locales en local); se guarda el ORIGEN, sin ruta ni parámetros.
    - #config (lo escribe el responsable del stand): cualquier https://.
    - ?api= funciona aunque el almacenamiento del móvil esté bloqueado (guardarlo es opcional).
    Sin dependencias; también se carga en Node para los tests (tests_stand/frontend.test.cjs). */
 (function (root) {
   "use strict";
   const HOSTS_LOCALES = new Set(["localhost", "127.0.0.1", "[::1]"]);
-  const TUNEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com$/;
+  const ETIQ = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
+  const TUNEL = new RegExp(`^(?:${ETIQ}\\.trycloudflare\\.com|(?:${ETIQ}\\.){1,2}workers\\.dev)$`);   // túnel o Worker
   const CLAVE = "aiflu_api";
 
   function entornoLocal(loc) {
@@ -32,7 +35,7 @@
     const host = u.hostname.toLowerCase(), esLocal = HOSTS_LOCALES.has(host);
     if (esLocal && !local) return { ok: false, motivo: "http://localhost y 127.0.0.1 solo valen con la web abierta en este mismo equipo" };
     if (!esLocal && u.protocol !== "https:") return { ok: false, motivo: "La URL debe empezar por https://" };
-    if (modo === "param" && !esLocal && !TUNEL.test(host)) return { ok: false, motivo: "?api= solo admite túneles https://….trycloudflare.com" };
+    if (modo === "param" && !esLocal && !TUNEL.test(host)) return { ok: false, motivo: "?api= solo admite https://….trycloudflare.com o https://….workers.dev" };
     const url = modo === "param" ? u.origin : (u.origin + u.pathname).replace(/\/+$/, "");
     return { ok: true, url, local: esLocal };
   }
@@ -41,6 +44,15 @@
   let memoria = null;                     // {url, origen} fijado desde #config en esta pestaña ("" = modo autónomo)
   const leer = (alm) => { try { return root[alm].getItem(CLAVE) || ""; } catch (e) { return ""; } };
   const constante = () => (typeof API_STAND_URL !== "undefined" ? API_STAND_URL : root.API_STAND_URL) || "";  // eslint-disable-line no-undef
+  const porDefecto = () => (typeof DEFAULT_API_STAND !== "undefined" ? DEFAULT_API_STAND : root.DEFAULT_API_STAND) || "";  // eslint-disable-line no-undef
+  /* URL fija de la web: API_STAND_URL (heredada) y, si está vacía, DEFAULT_API_STAND (Worker desplegado) */
+  function fija() {
+    const c = validarApi(constante(), { modo: "manual" });
+    if (c.ok) return { url: c.url, origen: "constante API_STAND_URL" };
+    const d = validarApi(porDefecto(), { modo: "manual" });
+    if (d.ok) return { url: d.url, origen: "URL por defecto (DEFAULT_API_STAND)" };
+    return { url: "", origen: "ninguna (modo autónomo)" };
+  }
 
   function apiStandInfo() {
     if (memoria) return memoria;
@@ -56,9 +68,7 @@
     if (s.ok) return { url: s.url, origen: "enlace de esta sesión" };
     const l = validarApi(leer("localStorage"), { modo: "manual" });
     if (l.ok) return { url: l.url, origen: "guardada en este móvil" };
-    const c = validarApi(constante(), { modo: "manual" });
-    if (c.ok) return { url: c.url, origen: "constante API_STAND_URL" };
-    return { url: "", origen: "ninguna (modo autónomo)" };
+    return fija();
   }
   const apiStand = () => apiStandInfo().url;
 
@@ -82,13 +92,12 @@
     memoria = { url: v.url, origen: guardada ? "guardada en este móvil" : "solo esta pestaña (almacenamiento bloqueado)" };
     return { ok: true, url: v.url, guardada };
   }
-  /* #config · Borrar: olvida todo lo guardado; queda la constante API_STAND_URL o el modo autónomo */
+  /* #config · Borrar: olvida todo lo guardado; queda la URL fija (API_STAND_URL / DEFAULT_API_STAND) o el modo autónomo */
   function borrarApiStand() {
     try { root.localStorage.removeItem(CLAVE); } catch (e) { /* nada */ }
     try { root.sessionStorage.removeItem(CLAVE); } catch (e) { /* nada */ }
     quitarParamApi();
-    const c = validarApi(constante(), { modo: "manual" });
-    memoria = c.ok ? { url: c.url, origen: "constante API_STAND_URL" } : { url: "", origen: "ninguna (modo autónomo)" };
+    memoria = fija();
     return memoria;
   }
 

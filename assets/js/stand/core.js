@@ -99,6 +99,8 @@
         try {
           const r = await red(api + ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo), signal: ctl.signal });
           const j = await r.json().catch(() => ({}));
+          // 429 (demasiadas_peticiones / stand_saturado): mucha gente a la vez; se explica con un mensaje propio
+          if (r.status === 429) return { modo: "saturado", error: new Error(j.error || "HTTP 429") };
           if (!r.ok || !j.ok) throw new Error(j.error || "HTTP " + r.status);
           return { modo: "ia", j };
         } catch (e) { return { modo: "error", error: e }; } finally { clearTimeout(tmax); }
@@ -112,8 +114,20 @@
     };
   }
 
+  /* Claves de la caché local: versión de esquema + backend normalizado (no se mezclan datos de servidores distintos) */
+  const ESQUEMA_CACHE = 2;
+  function claveCache(k, api) {
+    let origen = "directo";
+    if (api) { try { const u = new URL(api); origen = (u.origin + u.pathname).replace(/\/+$/, ""); } catch (e) { origen = String(api); } }
+    return `v${ESQUEMA_CACHE}|${origen}|${k}`;
+  }
+  /* Timeouts de fuente(): el proxy del stand 10 s (su origen tiene 15 s, pero el móvil no espera tanto) y la API directa 6 s.
+     Si el proxy responde 504 (el origen no contestó) o 429 (saturado), NO se reintenta directo: tardaría igual o más. */
+  const TIEMPO_PROXY_MS = 10000, TIEMPO_DIRECTO_MS = 6000;
+  const sinReintentoDirecto = (e) => !!e && (e.status === 504 || e.status === 429);
+
   const CORE = { num, eur, pct, escH, plano, clamp, mulberry32, normal, cuota, cuantil, mediana, haversine, filasCsv, csvBce, jsonstat, ultimo, periodoBonito,
-    crearSaludIA, crearIaPost, SALUD_OK_MS, SALUD_FALLO_MS };
+    crearSaludIA, crearIaPost, SALUD_OK_MS, SALUD_FALLO_MS, claveCache, ESQUEMA_CACHE, TIEMPO_PROXY_MS, TIEMPO_DIRECTO_MS, sinReintentoDirecto };
   if (typeof module !== "undefined" && module.exports) { module.exports = CORE; return; }
 
   /* ========================= navegador ========================= */
@@ -125,12 +139,12 @@
     const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => ko(new Error("No se pudo cargar " + src)); document.head.appendChild(s);
   }));
 
-  /* ---------- caché local (localStorage, 15 min) ---------- */
+  /* ---------- caché local (localStorage, 15 min), separada por backend y versión de esquema ---------- */
   const cache = {
-    get(k) { try { const e = JSON.parse(localStorage.getItem("aiflu:" + k)); if (e && Date.now() - e.t < TTL) return e; } catch (e) { /* sin almacenamiento */ } return null; },
+    get(k) { try { const e = JSON.parse(localStorage.getItem("aiflu:" + claveCache(k, apiBase()))); if (e && Date.now() - e.t < TTL) return e; } catch (e) { /* sin almacenamiento */ } return null; },
     set(k, v, o) {
-      const dato = JSON.stringify({ t: Date.now(), v, o });
-      try { localStorage.setItem("aiflu:" + k, dato); } catch (e) { cache.limpiar(); try { localStorage.setItem("aiflu:" + k, dato); } catch (e2) { /* lleno */ } }
+      const dato = JSON.stringify({ t: Date.now(), v, o }), kk = "aiflu:" + claveCache(k, apiBase());
+      try { localStorage.setItem(kk, dato); } catch (e) { cache.limpiar(); try { localStorage.setItem(kk, dato); } catch (e2) { /* lleno */ } }
     },
     limpiar() { try { Object.keys(localStorage).filter((k) => k.startsWith("aiflu:")).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* nada */ } },
   };
@@ -140,7 +154,7 @@
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), timeout);
     try {
       const r = await fetch(url, { method: metodo, body: cuerpo, headers: cabeceras, signal: ctl.signal });
-      if (!r.ok) throw new Error("HTTP " + r.status);
+      if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
       return tipo === "text" ? await r.text() : await r.json();
     } catch (e) {
       throw e.name === "AbortError" ? new Error("tiempo agotado") : e;
@@ -156,12 +170,16 @@
     if (directo) intentos.push(["directo", directo]);
     let error = new Error("sin fuente");
     for (const [origen, url] of intentos) {
-      try {   // el proxy del stand espera a la API original (hasta 15 s): el navegador le da algo más de margen
-        const datos = await pedir(url, origen === "stand" ? { ...opciones, timeout: Math.max(18000, opciones.timeout || 0) } : opciones);
+      try {
+        const tope = origen === "stand" ? TIEMPO_PROXY_MS : TIEMPO_DIRECTO_MS;
+        const datos = await pedir(url, { ...opciones, timeout: Math.min(tope, opciones.timeout || tope) });
         if (validar) validar(datos);
         cache.set(clave, datos, origen);
         return { datos, estado: "vivo", origen, consultado: new Date() };
-      } catch (e) { error = e; }
+      } catch (e) {
+        error = e;
+        if (origen === "stand" && sinReintentoDirecto(e)) break;      // 504/429 del Worker: directo tampoco llegaría a tiempo
+      }
     }
     throw error;
   }
@@ -252,6 +270,7 @@
     error: "⚙️ Respaldo determinista: el servidor IA del stand no respondió.",
     sin_ia: "⚙️ Respaldo determinista: el servidor del stand no tiene ahora IA activa (ni claves en la nube ni modelo cargado en LM Studio).",
     sin_api: "⚙️ Calculado en tu móvil con tus números (no hay servidor IA del stand configurado).",
+    saturado: "👥 Mucha gente probando la IA a la vez: te mostramos el cálculo determinista.",
   };
   const iaPost = crearIaPost({ apiBase, saludIA, fetch: (...a) => fetch(...a) });
   const origenIA = (j) => `🤖 IA del stand · ${escH(j.proveedor)} (${escH(j.modelo)}) · ${num(j.ms / 1000, 1)} s`;
@@ -410,7 +429,7 @@
       if (vq.ok && root.QR) {
         const enlace = location.origin + location.pathname + "?api=" + encodeURIComponent(vq.url) + "#inicio";
         qr.innerHTML = root.QR.svg(enlace, { ecl: "M", border: 2 }) + `<span class="small mut">Escanéalo con otro móvil para configurarlo al instante</span>`;
-      } else qr.innerHTML = v.ok ? `<span class="small mut">El QR de configuración solo se genera para https://….trycloudflare.com y https://….workers.dev (los únicos que admite ?api=).</span>` : "";
+      } else qr.innerHTML = v.ok ? `<span class="small mut">El QR de configuración solo se genera para el servidor institucional (${escH(root.OFICIAL || "")}), el único que admite ?api=. Otros servidores se configuran aquí, a mano.</span>` : "";
       return v;
     };
     $("#cfg-probar").onclick = async () => {
@@ -433,7 +452,13 @@
     $("#cfg-borrar").onclick = () => {
       const m = root.borrarApiStand ? root.borrarApiStand() : { url: "" };
       inp.value = ""; pintarActual();
-      salud.textContent = m.url ? "Borrada: se usa la URL fija de la web (API_STAND_URL / DEFAULT_API_STAND)." : "Borrada: modo autónomo (respaldos deterministas).";
+      salud.textContent = m.url ? `Borrada: vuelve el servidor institucional (DEFAULT_API_STAND · ${m.url}).` : "Borrada: modo autónomo (respaldos deterministas).";
+    };
+    const autonomo = $("#cfg-autonomo");
+    if (autonomo) autonomo.onclick = () => {
+      if (root.usarModoAutonomo) root.usarModoAutonomo();
+      inp.value = ""; pintarActual();
+      salud.textContent = "✅ Modo autónomo en esta sesión: sin IA, solo cálculos deterministas en el móvil. «Borrar» vuelve al servidor institucional.";
     };
     inp.oninput = () => { const v = pintarActual(); salud.textContent = inp.value.trim() && !v.ok ? "⚠️ " + v.motivo : ""; };
     const alCerrar = () => { if (location.hash === "#config") history.replaceState(history.state, "", "#inicio"); };   // recargar no reabre el panel

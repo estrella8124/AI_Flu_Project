@@ -51,6 +51,14 @@
     if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new Error("coordenadas no válidas");
     return { lat: +(+lat).toFixed(5), lon: +(+lon).toFixed(5), radio: clamp(Math.round(radio), 50, 1000), categoria: CATS[catId] ? catId : "otro" };
   }
+  /* Respuesta de Overpass utilizable: con «remark» (error o timeout parcial de OSM) o sin el elemento de «out count» está
+     incompleta y NUNCA puede leerse como «0 competidores» (misma regla que el Worker y servidor_stand.py). */
+  function validarOverpass(d) {
+    if (!d || typeof d !== "object" || !Array.isArray(d.elements)) throw new Error("respuesta de Overpass no válida");
+    if (d.remark != null && String(d.remark).trim()) throw new Error("Overpass devolvió un error parcial (remark)");
+    if (!d.elements.some((e) => e && e.type === "count")) throw new Error("respuesta de Overpass incompleta (sin out count)");
+    return d;
+  }
   function procesar(json, lat, lon, catId) {
     const els = (json && json.elements) || [], cuenta = els.find((e) => e.type === "count");
     const lugares = els.filter((e) => e.type !== "count").map((e) => ({ nombre: (e.tags && (e.tags.name || e.tags.brand)) || "(sin nombre en OSM)",
@@ -69,28 +77,41 @@
     const c = CATS[catId], fAct = clamp(Math.sqrt((total || 60) / 120), 0.6, 1.8);
     return Math.max(1, Math.round((c.base * fAct) / (1 + 0.12 * (c.usarTotal ? 0 : n))));
   }
+  /* Flujo a 24 meses. La recuperación se mide sobre la INVERSIÓN TOTAL: posición neta = caja acumulada (tras aportar el
+     capital propio) − principal pendiente del préstamo. Así financiar el 90 % no acorta artificialmente el plazo (antes se
+     comparaba solo con el capital propio y la deuda «desaparecía»): con préstamo se recupera igual o más tarde (intereses). */
   function economia(e, sh = {}) {
     const alquiler = e.alquiler * (sh.alquiler ? 1.2 : 1), sumin = e.suministros * (sh.suministros ? 1.4 : 1);
-    const prestamo = (e.inversion * e.finPct) / 100, cuotaP = cuota(prestamo, (e.tipo || 3.8) / 100, 60);
+    const tasa = (e.tipo || 3.8) / 100, prestamo = (e.inversion * e.finPct) / 100, cuotaP = cuota(prestamo, tasa, 60);
     const fijos = alquiler + e.personal + sumin + cuotaP + OTROS_FIJOS, margenU = e.ticket * (1 - e.cv / 100);
     const pmMes = margenU > 0 ? fijos / margenU : Infinity, pmDia = e.suscripcion ? null : pmMes / DIAS;
     const demandaMes = e.suscripcion ? e.clientes : e.clientes * DIAS;
-    const flujo = []; let acum = -(e.inversion - prestamo), rec = null;
+    const i = tasa / 12;
+    const deudaTras = (m) => {                 // principal pendiente tras m cuotas (préstamo francés a 60 meses)
+      if (prestamo <= 0 || m >= 60) return 0;
+      if (i <= 0) return Math.max(0, prestamo - cuotaP * m);
+      const f = Math.pow(1 + i, m);
+      return Math.max(0, prestamo * f - (cuotaP * (f - 1)) / i);
+    };
+    const flujo = [], caja = []; let acum = -(e.inversion - prestamo), rec = null;
     for (let m = 1; m <= 24; m++) {
       const mes = ((m - 1) % 12) + 1, rampa = Math.min(1, 0.55 + (0.45 * (m - 1)) / 5);
       const est = sh.verano && (mes === 7 || mes === 8 || mes === 9) ? 0.65 : 1;
       acum += demandaMes * rampa * est * margenU - fijos;
-      flujo.push(acum);
-      if (rec == null && acum >= 0) rec = m;
+      caja.push(acum);
+      const neto = acum - deudaTras(m);
+      flujo.push(neto);
+      if (rec == null && neto >= 0) rec = m;
     }
-    return { alquiler, sumin, prestamo, cuotaP, fijos, margenU, pmMes, pmDia, demandaMes, margenSeg: demandaMes / pmMes, beneficioMes: demandaMes * margenU - fijos, flujo, meses: rec, propio: e.inversion - prestamo };
+    return { alquiler, sumin, prestamo, cuotaP, fijos, margenU, pmMes, pmDia, demandaMes, margenSeg: demandaMes / pmMes, beneficioMes: demandaMes * margenU - fijos,
+      flujo, caja, meses: rec, propio: e.inversion - prestamo, inversion: e.inversion, deudaFinal: deudaTras(24) };
   }
   function jurado(d) {
     const { cat, eco, estres, sat, comp, n, lugar } = d, c = CATS[cat], u = c.suscripcion ? c.unidad : "clientes al día";
     const cerca = comp[0], pm = c.suscripcion ? eco.pmMes : eco.pmDia, dem = c.suscripcion ? eco.demandaMes : eco.demandaMes / DIAS;
     const vInv = eco.meses != null && eco.meses <= 18 && eco.margenSeg >= 1.25;
     const inversora = { rol: "Inversora Financiera", voto: vInv ? "INVIERTO" : "NO INVIERTO", argumentos: [
-      eco.meses ? `Recuperas tu dinero (${eur(eco.propio)}) en ${eco.meses} meses${eco.meses > 18 ? ": demasiado lento para mí" : ""}.` : `Con estos números no recuperas tus ${eur(eco.propio)} en 24 meses.`,
+      eco.meses ? `Recuperas la inversión total (${eur(eco.inversion)}, préstamo incluido) en ${eco.meses} meses${eco.meses > 18 ? ": demasiado lento para mí" : ""}.` : `Con estos números no recuperas la inversión total (${eur(eco.inversion)}, préstamo incluido) en 24 meses.`,
       `Vendes ${num(eco.margenSeg, 2)} veces tu punto muerto (${num(pm, 0)} ${u}); quiero al menos 1,25.`,
       `El préstamo al ${pct(d.tipo, 2)} (BCE, empresas) te cuesta ${eur(eco.cuotaP)}/mes durante 5 años.`] };
     const capOk = pm <= c.cap * 0.55, vOp = capOk && !(cerca && cerca.d < 60 && sat.nivel !== "bajo");
@@ -128,7 +149,8 @@
     return i < 0 ? null : { nombre: DIST.nombres[i], renta: DIST.renta[i][0], precio_m2: DIST.renta[i][1] };
   }
 
-  const API = { CATS, consultaOverpass, peticionOverpass, procesar, saturacion, demandaSugerida, economia, jurado, anillosDistritos, distritoMadrid, DIAS, RADIO };
+  const API = { CATS, consultaOverpass, peticionOverpass, validarOverpass, procesar, saturacion, demandaSugerida, economia, jurado, anillosDistritos, distritoMadrid, DIAS, RADIO,
+    TIEMPO_OVERPASS_MS: 22000, ESPERA_OFFLINE_MS: 8000, RADIO_OFFLINE_M: 250 };
   if (NODE) { module.exports = API; return; }
 
   /* ======================= Interfaz ======================= */
@@ -190,37 +212,55 @@
       <text x="${cx}" y="${h - 6}" text-anchor="middle" font-size="11" fill="${tx}">Radio ${RADIO} m · anillo interior ${RADIO / 2} m</text></svg>`;
   }
 
-  async function overpass(lat, lon, catId) {
-    const q = consultaOverpass(lat, lon), clave = "ovp:" + lat.toFixed(4) + "," + lon.toFixed(4), valido = (d) => { if (!d || !Array.isArray(d.elements)) throw new Error("respuesta no válida"); return d; };
-    if (!C.OPC.offline) {
-      const c = C.cache.get(clave);
-      if (c) return { datos: c.v, estado: "cache", origen: c.o || "", consultado: new Date(c.t) };
-      const api = C.apiBase(), t0 = performance.now(), cuerpo = () => new URLSearchParams({ data: q });
-      let directo = !api;
-      if (api) {      // servidor del stand: solo JSON estructurado {lat, lon, radio, categoria}
-        try {
-          const d = valido(await C.pedir(api + "/api/proxy/overpass", { metodo: "POST", cuerpo: JSON.stringify(peticionOverpass(lat, lon, catId)),
-            cabeceras: { "Content-Type": "application/json" }, timeout: 46000 }));
-          C.cache.set(clave, d, "stand"); return { datos: d, estado: "vivo", origen: "stand", consultado: new Date() };
-        } catch (e) { directo = performance.now() - t0 < 5000; }          // el túnel no responde: se prueba directo
-      }
-      if (directo) {
-        const intento = async (url) => {
-          for (let k = 0; k < 2; k++) {
-            const t1 = performance.now();
-            try { return valido(await C.pedir(url, { metodo: "POST", cuerpo: cuerpo(), timeout: 40000 })); }
-            catch (e) { if (k === 0 && performance.now() - t1 < 4000) { await new Promise((r) => setTimeout(r, 1800)); continue; } throw e; }
-          }
-          throw new Error("espejo saturado");
-        };
-        try { const d = await Promise.any(ESPEJOS.map(intento)); C.cache.set(clave, d, "directo"); return { datos: d, estado: "vivo", origen: "directo", consultado: new Date() }; }
-        catch (e) { /* se intenta la referencia offline */ }
-      }
+  /* Overpass en vivo: caché local -> proxy del stand (22 s) -> espejos públicos directos. Lanza error si nada responde. */
+  async function overpassVivo(lat, lon, catId) {
+    const q = consultaOverpass(lat, lon), clave = "ovp:" + lat.toFixed(4) + "," + lon.toFixed(4);
+    const c = C.cache.get(clave);
+    if (c) return { datos: c.v, estado: "cache", origen: c.o || "", consultado: new Date(c.t) };
+    const api = C.apiBase(), t0 = performance.now(), cuerpo = () => new URLSearchParams({ data: q });
+    let directo = !api, ultimo = null;
+    if (api) {      // servidor del stand: solo JSON estructurado {lat, lon, radio, categoria}
+      try {
+        const d = validarOverpass(await C.pedir(api + "/api/proxy/overpass", { metodo: "POST", cuerpo: JSON.stringify(peticionOverpass(lat, lon, catId)),
+          cabeceras: { "Content-Type": "application/json" }, timeout: API.TIEMPO_OVERPASS_MS }));
+        C.cache.set(clave, d, "stand"); return { datos: d, estado: "vivo", origen: "stand", consultado: new Date() };
+      } catch (e) { ultimo = e; directo = performance.now() - t0 < 5000; }          // el servidor no responde: se prueba directo
     }
+    if (directo) {
+      const intento = async (url) => {
+        for (let k = 0; k < 2; k++) {
+          const t1 = performance.now();
+          try { return validarOverpass(await C.pedir(url, { metodo: "POST", cuerpo: cuerpo(), timeout: API.TIEMPO_OVERPASS_MS })); }
+          catch (e) { if (k === 0 && performance.now() - t1 < 4000) { await new Promise((r) => setTimeout(r, 1800)); continue; } throw e; }
+        }
+        throw new Error("espejo saturado");
+      };
+      try { const d = await Promise.any(ESPEJOS.map(intento)); C.cache.set(clave, d, "directo"); return { datos: d, estado: "vivo", origen: "directo", consultado: new Date() }; }
+      catch (e) { ultimo = e; }
+    }
+    throw ultimo || new Error("Overpass no responde");
+  }
+  /* Punto precargado de la referencia offline a ≤ 250 m (o null) */
+  async function refOffline(lat, lon) {
     OFF = OFF || (await C.offline());
     const p = OFF && OFF.negocio && OFF.negocio.puntos.map((x) => ({ ...x, d: haversine(lat, lon, x.lat, x.lon) })).sort((a, b) => a.d - b.d)[0];
-    if (p && p.d <= 250) return { datos: p, estado: "offline", origen: p.nombre, consultado: new Date(p.consultado.replace(" ", "T")), ajuste: p };
-    throw new Error("Overpass (OpenStreetMap) no responde ahora mismo y este punto no está en la referencia offline");
+    return p && p.d <= API.RADIO_OFFLINE_M ? { datos: p, estado: "offline", origen: p.nombre, consultado: new Date(p.consultado.replace(" ", "T")), ajuste: p } : null;
+  }
+  /* Si hay referencia offline cercana y Overpass tarda más de 8 s, se muestra ya la referencia (provisional) y la respuesta
+     en vivo, si llega, la sustituye (tardio). Sin referencia cercana se espera a Overpass (hasta 22 s por intento). */
+  async function overpass(lat, lon, catId) {
+    const noVivo = "Overpass (OpenStreetMap) no responde ahora mismo y este punto no está en la referencia offline";
+    if (C.OPC.offline) { const off = await refOffline(lat, lon).catch(() => null); if (off) return off; throw new Error(noVivo); }
+    const vivo = overpassVivo(lat, lon, catId);
+    vivo.catch(() => {});
+    const off = await refOffline(lat, lon).catch(() => null);
+    if (!off) { try { return await vivo; } catch (e) { throw new Error(noVivo); } }
+    let tc;
+    const r = await Promise.race([vivo.then((v) => ({ v }), (e) => ({ e })), new Promise((ok) => { tc = setTimeout(() => ok({ lento: true }), API.ESPERA_OFFLINE_MS); })]);
+    clearTimeout(tc);
+    if (r.v) return r.v;
+    if (r.e) return off;
+    return { ...off, provisional: true, tardio: vivo };
   }
   async function lugarDe(lat, lon) {
     const out = { municipio: "", distrito: "", direccion: "", precio_m2: null, renta_hogar: null, madrid: false };
@@ -282,10 +322,22 @@
     } else S.lugar = lugar;
     S.ov = ov;
     calcular(true);
+    if (ov.tardio) {       // Overpass tardaba > 8 s: si llega la respuesta en vivo, sustituye a la referencia offline
+      ov.tardio.then((vivo) => {
+        if (yo !== S.consulta || S.ov !== ov) return;
+        S.lat = lat; S.lon = lon; S.lugar = lugar; S.ajuste = null; S.ov = vivo;
+        if (ov.ajuste && Math.round(ov.ajuste.d) > 0) dibujarPunto(lat, lon, true);
+        calcular(false, "los datos: ya ha llegado OpenStreetMap en vivo");
+      }, () => {
+        if (yo !== S.consulta || S.ov !== ov) return;
+        S.ov = { ...ov, provisional: false, tardio: null };
+        calcular(false, "");
+      });
+    }
   }
-  function calcular(nuevoPunto = false) {
+  function calcular(nuevoPunto = false, motivo = "los números") {
     if (!S.ov) return;
-    invalidar(nuevoPunto ? "" : "los números");    // cualquier recálculo cambia lo que el jurado tendría que juzgar
+    invalidar(nuevoPunto ? "" : motivo);    // cualquier recálculo cambia lo que el jurado tendría que juzgar
     S.res = procesar(S.ov.datos, S.lat, S.lon, S.cat);
     if (nuevoPunto) valoresPorDefecto();
     const c = CATS[S.cat], res = S.res, sat = saturacion(S.cat, res.n, res.total);
@@ -304,7 +356,8 @@
       (S.tipo ? C.badge(S.tipo.estado, `BCE préstamos a empresas: ${pct(S.tipo.valor, 2)} · ${C.periodoBonito(S.tipo.periodo)}`) : "") +
       (S.lugar.madrid ? C.badge("vivo", `${S.lugar.distrito}: ${eur(S.lugar.precio_m2)}/m² · renta ${eur(S.lugar.renta_hogar)} (proyecto 3)`) : "") +
       C.badge("vivo", "📍 " + lugarTxt) +
-      (S.ajuste && S.ajuste.d > 0 ? C.badge("offline", `📍 Ajustado ${S.ajuste.d} m al punto de referencia offline «${S.ajuste.nombre}»`) : "");
+      (S.ajuste && S.ajuste.d > 0 ? C.badge("offline", `📍 Ajustado ${S.ajuste.d} m al punto de referencia offline «${S.ajuste.nombre}»`) : "") +
+      (ov.provisional ? C.badge("cargando", "OpenStreetMap tarda más de 8 s: ves la referencia offline; se actualizará sola si llega la respuesta en vivo") : "");
     $("#n-sat").innerHTML = `<div class="s-saturacion"><b>Índice de Saturación Local: <span class="pill ${sat.nivel === "bajo" ? "ok" : sat.nivel === "medio" ? "mid" : "bad"}">${sat.nivel.toUpperCase()}</span></b>
       <div class="s-medidor"><i style="left:${(sat.posicion * 100).toFixed(1)}%"></i></div>
       <span class="small">${c.usarTotal ? `${res.total} comercios y locales de hostelería` : `${res.n} ${c.plural}`} en ${RADIO} m (≈ ${num(sat.densidad, 0)}/km²)${!c.usarTotal && res.total ? ` · ${num(sat.cuota, 0)} % de los ${res.total} comercios y locales del entorno` : ""}. Umbrales orientativos: medio ≥ ${sat.umbral[0]}, alto ≥ ${sat.umbral[1]}.</span></div>`;
@@ -313,13 +366,13 @@
     $("#n-kpis").innerHTML = [
       [pm, `Punto muerto (${pmSub})`],
       [`<span class="pill ${eco.margenSeg >= 1.25 ? "ok" : eco.margenSeg >= 1 ? "mid" : "bad"}">${num(eco.margenSeg, 2)}×</span>`, "Margen de seguridad (demanda / punto muerto)"],
-      [eco.meses ? `${eco.meses} meses` : "> 24 meses", `Recuperas tu inversión (${eur(eco.propio)})`],
+      [eco.meses ? `${eco.meses} meses` : "> 24 meses", `Recuperas la inversión total (${eur(eco.inversion)}, préstamo incluido)`],
       [eur(eco.fijos), `Costes fijos/mes (préstamo ${eur(eco.cuotaP)} al ${pct(S.tipo ? S.tipo.valor : 3.8, 2)})`],
       [eur(eco.beneficioMes), "Resultado mensual en régimen"],
     ].map(([v, t]) => `<div class="kpi"><b>${v}</b><span>${t}</span></div>`).join("");
     const etiquetas = eco.flujo.map((_, i) => "m" + (i + 1));
     C.lineas($("#n-flujo"), { etiquetas, cero: true, yfmt: (v) => num(v / 1000) + "k", series: [
-      { nombre: "Caja acumulada", color: "#ffd23f", datos: eco.flujo, ancho: 3 },
+      { nombre: "Posición neta (caja − deuda)", color: "#ffd23f", datos: eco.flujo, ancho: 3 },
       { nombre: "Con los 3 shocks", color: "#ff5d73", datos: estres.flujo, ancho: 1.6, guiones: [6, 4] }] });
     $("#n-lista").innerHTML = c.usarTotal ? `<li>Para «otro» contamos todos los comercios del entorno (${res.total}).</li>`
       : res.comp.slice(0, 12).map((x) => `<li>${escH(x.nombre)} · <b>${x.d} m</b></li>`).join("") || `<li>Ningún ${escH(c.nombre.toLowerCase())} en ${RADIO} m según OpenStreetMap.</li>`;
@@ -338,7 +391,9 @@
         competidores: { n: S.res.n, indice: S.sat.nivel, radio_m: RADIO, actividad_total: S.res.total, cercanos: S.res.comp.slice(0, 8).map((x) => ({ nombre: x.nombre.slice(0, 110), distancia_m: x.d })) },
         economia: { inversion: Math.round(+$("#n-inv").value), alquiler: Math.round(S.eco.alquiler), ticket: +$("#n-tic").value, unidad: c.suscripcion ? c.unidad + "/mes" : "clientes/día",
           punto_muerto_dia: S.eco.pmDia != null ? Math.round(S.eco.pmDia) : null, punto_muerto_mes: Math.round(S.eco.pmMes), clientes_esperados_dia: c.suscripcion ? null : +$("#n-cli").value,
-          margen_seguridad: +S.eco.margenSeg.toFixed(2), meses_recuperacion: S.eco.meses, tipo_bce: S.tipo ? S.tipo.valor : null, costes_fijos_mes: Math.round(S.eco.fijos) },
+          margen_seguridad: +S.eco.margenSeg.toFixed(2), meses_recuperacion: S.eco.meses, tipo_bce: S.tipo ? S.tipo.valor : null, costes_fijos_mes: Math.round(S.eco.fijos),
+          capital_propio: Math.round(S.eco.propio), prestamo: Math.round(S.eco.prestamo), beneficio_mes: Math.round(S.eco.beneficioMes),
+          clientes_esperados_mes: c.suscripcion ? +$("#n-cli").value : null },
         shocks: Object.keys(S.shocks).filter((k) => S.shocks[k]).map((k) => $(`#n-shocks [data-shock="${k}"]`).textContent) };
       $("#n-ia-modo").textContent = "";
       $("#n-agentes").innerHTML = `<p class="s-pensando">🦈 El jurado está deliberando…</p>`;
@@ -357,7 +412,7 @@
     const ia = S.ia && S.iaRev === S.rev ? S.ia : null;      // solo el jurado de ESTOS datos
     const cv = document.createElement("canvas");
     C.lineas(cv, { ancho: 700, alto: 260, claro: true, etiquetas: e.flujo.map((_, i) => "m" + (i + 1)), cero: true, yfmt: (v) => num(v / 1000) + "k",
-      series: [{ nombre: "Caja acumulada", color: "#b07800", datos: e.flujo, ancho: 3 }, { nombre: "Con los 3 shocks", color: "#c0283c", datos: S.estres.flujo, ancho: 1.6, guiones: [6, 4] }] });
+      series: [{ nombre: "Posición neta (caja − deuda)", color: "#b07800", datos: e.flujo, ancho: 3 }, { nombre: "Con los 3 shocks", color: "#c0283c", datos: S.estres.flujo, ancho: 1.6, guiones: [6, 4] }] });
     const lugar = [S.lugar.direccion, S.lugar.distrito ? "distrito " + S.lugar.distrito : "", S.lugar.municipio].filter(Boolean).join(", ");
     const jur = ia ? `<h2>Jurado Shark Tank</h2>${ia.jurado.map((m) => `<div class="s-ag"><b>${escH(m.rol)}: ${escH(m.voto)}</b><ul>${m.argumentos.map((a) => `<li>${escH(a)}</li>`).join("")}</ul></div>`).join("")}<p><b>Veredicto:</b> ${escH(ia.veredicto)}</p><p class="s-sub">${escH(S.iaOrigen.replace(/<[^>]+>/g, ""))}</p>` : "";
     return `<h1>Ficha de Viabilidad · ${escH(c.nombre)}</h1><div class="s-sub">${escH(lugar || "")} (${S.lat.toFixed(5)}, ${S.lon.toFixed(5)}) · AI Flu Project · UAH · ${hoy}</div>
@@ -368,7 +423,7 @@
         <div><b>${c.suscripcion ? num(e.pmMes, 0) + " " + c.unidad : num(e.pmDia, 0) + " clientes/día"}</b>Punto muerto</div>
         <div><b>${num(e.margenSeg, 2)}×</b>Margen de seguridad</div><div><b>${e.meses ? e.meses + " meses" : "> 24 meses"}</b>Recuperación de la inversión</div>
         <div><b>${eur(e.fijos)}</b>Costes fijos al mes</div><div><b>${eur(e.cuotaP)}</b>Cuota del préstamo (${pct(S.tipo ? S.tipo.valor : 3.8, 2)} BCE)</div><div><b>${eur(e.beneficioMes)}</b>Resultado mensual en régimen</div></div>
-      <p><img src="${cv.toDataURL("image/png")}" alt="Flujo de caja acumulado a 24 meses"></p>
+      <p><img src="${cv.toDataURL("image/png")}" alt="Posición neta (caja menos deuda) a 24 meses"></p>
       <table><tr><td>Inversión inicial</td><td class="n">${eur(+$("#n-inv").value)}</td><td>Alquiler</td><td class="n">${eur(e.alquiler)}/mes</td></tr>
       <tr><td>${c.suscripcion ? "Cuota mensual" : "Ticket medio"}</td><td class="n">${eur(+$("#n-tic").value, 2)}</td><td>Demanda estimada</td><td class="n">${num(+$("#n-cli").value)} ${c.suscripcion ? c.unidad : "clientes/día"}</td></tr>
       <tr><td>Shocks activos</td><td colspan="3">${Object.keys(S.shocks).filter((k) => S.shocks[k]).map((k) => $(`#n-shocks [data-shock="${k}"]`).textContent).join(", ") || "ninguno"}</td></tr></table>

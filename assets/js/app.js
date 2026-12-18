@@ -16,7 +16,9 @@ const _scripts = {};
 function load(src) {
   return (_scripts[src] ||= new Promise((ok, ko) => {
     const s = document.createElement("script");
-    s.src = src; s.onload = ok; s.onerror = () => ko(new Error("No se pudo cargar " + src));
+    s.src = src; s.onload = ok;
+    // un microcorte de Wi-Fi no deja la vista rota para siempre: se olvida la promesa fallida y se quita el <script>
+    s.onerror = () => { delete _scripts[src]; s.remove(); ko(new Error("No se pudo cargar " + src)); };
     document.head.appendChild(s);
   }));
 }
@@ -89,13 +91,14 @@ function sliders(ids, fn) {
 }
 function mulberry32(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function gauss(rnd) { let u = 0; while (!u) u = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rnd()); }
-let _rt; const onResize = (fn) => window.addEventListener("resize", () => { clearTimeout(_rt); _rt = setTimeout(fn, 150); });
+/* Un temporizador por gráfico: con uno compartido, cada resize solo redibujaba el último gráfico registrado */
+const onResize = (fn) => { let t; window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(fn, 150); }); };
 
 /* =====================================================================
    ROUTER: #inicio, #futuro, #radar-tfg, #negocio (experiencias en vivo), #p1..#p6 (anclas de los QR),
    #pN/sim (pestaña de simulación), #proyectos / #mas / #en-vivo (bloques de la portada) y #config (panel del stand)
    ===================================================================== */
-const ASSET_V = "20261217d";
+const ASSET_V = "20261218a";
 const inits = {}, simInits = {}, done = new Set();
 const VISTAS = /^(p[1-6]|futuro|radar-tfg|negocio)$/, ANCLAS = new Set(["mas", "proyectos", "en-vivo"]);
 function route() {
@@ -118,7 +121,7 @@ function mostrar(id, v = id) {
 function chipsProyectos(id) {
   const sec = $("#v-" + id);
   if (!$(".s-pchips", sec)) {
-    const nombres = ["Multimodal", "UAH", "Vivienda", "ABM", "Juegos", "EY-ADE"];
+    const nombres = ["Multimodal", "UAH", "Vivienda", "ABM", "Juegos", "Metasistema"];
     sec.insertAdjacentHTML("afterbegin", `<nav class="s-pchips" aria-label="Proyectos">${nombres.map((n, i) => `<a href="#p${i + 1}" data-p="p${i + 1}">${i + 1} · ${n}</a>`).join("")}</nav>`);
   }
   $$(".s-pchips a", sec).forEach((a) => a.classList.toggle("on", a.dataset.p === id));
@@ -154,6 +157,8 @@ function selectTab(sec, t) {
   $$(".tabs button", sec).forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === t));
   $$(".panel", sec).forEach((p) => p.classList.toggle("on", p.dataset.panel === t));
   const id = sec.id.slice(2), key = id + "-" + t;
+  // Si se entró directo por #pN/sim, los <canvas> de «resultados» se dibujaron ocultos (ancho 0): se redibujan al mostrarlos
+  if (t === "res") requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
   if (t === "sim" && !done.has(key)) {
     done.add(key);
     (inits[id] && done.has(id) ? Promise.resolve() : Promise.resolve()).then(() => simInits[id] && simInits[id]().catch(err));
@@ -363,38 +368,53 @@ simInits.p3 = async () => {
   const apiP3 = () => (typeof apiStand === "function" ? apiStand() : "");     // se lee en cada uso: #config cambia el destino al momento
   const modoIA = () => (apiP3() ? "Conectado al servidor IA del stand." : WORKER_URL ? "Conectado a la IA (Cloudflare Worker)." : "Modo local: no hay servidor IA configurado, el dictamen se genera en tu móvil.");
   $("#p3iaModo").textContent = modoIA();
+  /* Regla de los 6 s (como las experiencias en vivo): si la IA tarda, se muestra ya el dictamen local y, si la IA
+     responde después con los mismos filtros, lo sustituye */
+  const LENTO = Symbol("lento");
+  async function pedirDictamenIA(API, datos) {
+    if (API) {   // servidor del stand (/api/vivienda: solo {datos} estructurados)
+      try {
+        const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 30000);
+        const r = await fetch(API + "/api/vivienda", { method: "POST", headers: { "Content-Type": "application/json" }, signal: ctl.signal,
+          body: JSON.stringify({ datos }) });
+        clearTimeout(to);
+        if (r.status === 429) return { nota: "👥 Mucha gente probando la IA a la vez: te mostramos el cálculo determinista." };
+        const j = await r.json();
+        if (j.texto) return { txt: `🤖 Dictamen IA (${j.proveedor || "stand"}):\n\n` + j.texto };
+      } catch (e) { console.warn("Servidor del stand no disponible para el dictamen", e); }
+    }
+    if (WORKER_URL) {
+      try {
+        const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 20000);
+        const r = await fetch(WORKER_URL, { method: "POST", headers: { "Content-Type": "application/json" }, signal: ctl.signal,
+          body: JSON.stringify({ prompt: promptIA(datos) }) });
+        clearTimeout(to);
+        const j = await r.json();
+        if (j.texto) return { txt: "🤖 Dictamen IA (Gemini):\n\n" + j.texto };
+      } catch (e) { console.warn("Worker no disponible, uso el dictamen local", e); }
+    }
+    return {};
+  }
   $("#b3ia").onclick = async () => {
     const box = $("#d3"), btn = $("#b3ia"), yo = revFiltros, datos = last, API = apiP3();
     $("#p3iaModo").textContent = modoIA();
     box.hidden = false;
     if (!datos || !datos.n) { box.textContent = dictamenLocal(datos); return; }   // 0 viviendas: se resuelve aquí, sin IA
+    if (!API && !WORKER_URL) { box.textContent = dictamenLocal(datos); return; }
     box.textContent = "Analizando tu búsqueda…";
     btn.disabled = true;
+    const ia = pedirDictamenIA(API, datos);
+    let tc;
     try {
-      let txt = null;
-      if (API) { // servidor del stand (/api/vivienda, compatible con el Worker)
-        try {
-          const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 30000);
-          const r = await fetch(API + "/api/vivienda", { method: "POST", headers: { "Content-Type": "application/json" }, signal: ctl.signal,
-            body: JSON.stringify({ datos }) });
-          clearTimeout(to);
-          const j = await r.json(); txt = j.texto || null;
-          if (txt) txt = `🤖 Dictamen IA (${j.proveedor || "stand"}):\n\n` + txt;
-        } catch (e) { console.warn("Servidor del stand no disponible para el dictamen", e); }
-      }
-      if (yo !== revFiltros) return;         // filtros cambiados mientras se esperaba: respuesta obsoleta
-      if (!txt && WORKER_URL) {
-        try {
-          const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 20000);
-          const r = await fetch(WORKER_URL, { method: "POST", headers: { "Content-Type": "application/json" }, signal: ctl.signal,
-            body: JSON.stringify({ prompt: promptIA(datos) }) });
-          clearTimeout(to);
-          const j = await r.json(); txt = j.texto || null;
-          if (txt) txt = "🤖 Dictamen IA (Gemini):\n\n" + txt;
-        } catch (e) { console.warn("Worker no disponible, uso el dictamen local", e); }
-      }
-      if (yo !== revFiltros) return;
-      box.textContent = txt || dictamenLocal(datos);
+      const r = await Promise.race([ia, new Promise((ok) => { tc = setTimeout(() => ok(LENTO), 6000); })]);
+      clearTimeout(tc);
+      if (yo !== revFiltros) return;                  // filtros cambiados mientras se esperaba: respuesta obsoleta
+      if (r !== LENTO) { box.textContent = r.txt || (r.nota ? r.nota + "\n\n" : "") + dictamenLocal(datos); return; }
+      box.textContent = "⚡ La IA tarda más de 6 s: aquí tienes el dictamen local (si la IA responde, aparecerá aquí).\n\n" + dictamenLocal(datos);
+      btn.disabled = false;
+      const tarde = await ia;
+      if (yo !== revFiltros || box.hidden) return;
+      if (tarde.txt) box.textContent = tarde.txt + "\n\n(llegó después del dictamen local)";
     } finally { btn.disabled = false; }
   };
   run();
@@ -520,7 +540,7 @@ inits.p4 = async () => {};
 inits.p5 = async () => {};
 
 /* =====================================================================
-   P6 · METASISTEMA EY-ADE
+   P6 · METASISTEMA MULTIAGENTE
    ===================================================================== */
 inits.p6 = async () => {
   await load("assets/p6_metasistema/metasistema.js");

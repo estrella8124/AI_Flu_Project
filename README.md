@@ -10,22 +10,24 @@ Web móvil, pantallas en bucle, servidor del stand y exportación para presentar
 | `assets/js/stand/` | Código de las experiencias en vivo (`core.js`, `futuro.js`, `radar.js`, `negocio.js`), cargado solo al entrar en cada una. |
 | `assets/stand/offline_snapshot.js` | «Referencia offline»: último respaldo de todas las fuentes (se regenera con `tools/preparar_stand_offline.py`). |
 | `pantallas.html` | Bucle 1920×1080: **10 diapositivas de 10 s** (portada, 3 experiencias en vivo y 6 proyectos), máx. 15 palabras y QR reales. Teclas ← → y `f`. |
-| `exportar_pantallas.py` | Genera `export/pantallas_png/*.png`, `export/AI_Flu_Pantallas.pptx` y `.mp4`, comprueba las 15 palabras y **lee cada QR** para verificar su URL. |
-| `servidor_stand.py` | Servidor del stand (FastAPI): proxies con caché, agentes IA y `/api/health`. |
+| `exportar_pantallas.py` | Genera `export/pantallas_png/*.png`, `export/AI_Flu_Pantallas.pptx` y `.mp4` en una carpeta temporal, comprueba las 15 palabras y **lee los 10 QR** (obligatorio: sin lector `zxing-cpp` o con un QR fallido aborta). Solo si todo pasa sustituye lo que hay en `export/`. |
+| `servidor_stand.py` | Servidor del stand (FastAPI, plan B local): proxies con caché, agentes IA (caché de 6 h, coalescing, enfriamiento, hasta 5 claves de Gemini y LM Studio) y `/api/health`. Con `--lan`, los móviles de la red local pueden usarlo por `http://`. |
 | `Arrancar_Stand_Sobremesa.bat` | Arranca el servidor del stand (puerto 8088) y muestra el comando del túnel. |
 | `Arrancar_Modo_Local_Portatil.bat` | Sirve la web y las pantallas en local (sin depender del Wi-Fi). |
 | `.env_stand.example` | Plantilla de claves **desechables** del stand (copiar como `.env_stand`). |
 | `tests_stand/` | Tests del servidor (pytest) y del frontend (`node --test`). |
-| `tools/` | `preparar_assets.py` (recursos de los 6 proyectos; paso `p6v6`), `preparar_stand_offline.py`, `capturar_estrellas.py`, `servir_local.py`. |
-| `cloudflare_worker.js` + `wrangler.toml` | **Edición Universidad (24/7 sin ordenador):** el mismo backend en Cloudflare Workers gratis (mismas rutas, cascada de 8 proveedores de IA gratuitos con Workers AI de respaldo, caché y límites). Guía: [`DESPLIEGUE_CLOUDFLARE.md`](DESPLIEGUE_CLOUDFLARE.md). La web lo usa al abrirse si rellenas `DEFAULT_API_STAND` en `index.html`. |
+| `tools/` | `preparar_assets.py` (recursos de los 6 proyectos; paso `p6v6`), `preparar_stand_offline.py` (conserva el último dato válido de cada fuente y escribe de forma atómica), `capturar_estrellas.py`, `servir_local.py`. |
+| `cloudflare_worker.js` + `wrangler.toml` | **Edición Universidad (24/7 sin ordenador):** el mismo backend en Cloudflare Workers gratis (mismas rutas, cascada de 8 proveedores de IA gratuitos con Workers AI de respaldo, caché y límites). Guía: [`DESPLIEGUE_CLOUDFLARE.md`](DESPLIEGUE_CLOUDFLARE.md). La web lo usa al abrirse: `DEFAULT_API_STAND` en `index.html` apunta al Worker institucional `https://aiflu-stand.aiflu-uah.workers.dev`. |
+
+Proyectos reales (`#p1`…`#p6`): dashboard multimodal, financiación de la UAH, vivienda espacial en Madrid, ABM Hotelling/Salop, videojuegos con IA (**Aula Arcade**, 20 juegos de la clase) y **Metasistema multiagente**.
 
 ## Las 3 experiencias en vivo
 
 - **🔮 `#futuro` · Tu futuro en 10 años.** Monte Carlo real (1.000 trayectorias × 120 meses) con tu rama, zona, máster, vivienda, ahorro e inversión, y 3 cisnes negros. Datos en vivo del **BCE** (Euríbor, hipotecas, depósito) y **Eurostat** (IPCA, edad de emancipación, precio de la vivienda) con badge *En vivo / Parcial / Referencia offline*. Comité de 3 agentes IA y **Hoja de Ruta 2026–2036** imprimible (PDF desde el móvil) o en HTML.
 - **🔭 `#radar-tfg` · Radar de TFGs en 30 segundos.** OpenAlex + OpenAIRE (artículos y preprints con DOI, fuente y fecha; citas solo «según OpenAlex»), leyes vigentes del **BOE** con su `BOE-A-…`, 2–3 series oficiales (Eurostat / Banco Mundial), grafo táctil, publicaciones por año, 3 preguntas de investigación basadas solo en las fuentes, **APA 7** y **referencias.bib**.
-- **🏪 `#negocio` · ¿Sobreviviría tu negocio aquí?** Mapa Leaflet + OpenStreetMap (Alcalá/Madrid/buscador): pincha una esquina y **Overpass** cuenta los competidores reales en 500 m (Índice de Saturación Local, densidad), tipo de préstamos a empresas del BCE, distrito de Madrid del proyecto 3, punto muerto, caja a 24 meses, shocks, **jurado Shark Tank** y **Ficha de Viabilidad** imprimible.
+- **🏪 `#negocio` · ¿Sobreviviría tu negocio aquí?** Mapa Leaflet + OpenStreetMap (Alcalá/Madrid/buscador): pincha una esquina y **Overpass** cuenta los competidores reales en 500 m (Índice de Saturación Local, densidad), tipo de préstamos a empresas del BCE, distrito de Madrid del proyecto 3, punto muerto, posición neta a 24 meses (caja − deuda pendiente: el plazo de recuperación se mide sobre la **inversión total**, así que financiar el 90 % no lo acorta), shocks, **jurado Shark Tank** y **Ficha de Viabilidad** imprimible. Si Overpass tarda más de 8 s y el punto está a ≤ 250 m de uno de la referencia offline, se muestra esa referencia con aviso y se actualiza sola si llega la respuesta en vivo. Una respuesta de Overpass con `remark` o sin `out count` se descarta (nunca se lee como «0 competidores»).
 
-Cada agente IA responde en ≤ 6 s con un **respaldo determinista** calculado con tus números; si la IA del stand responde después, sustituye el resultado y lo indica.
+Cada agente IA responde en ≤ 6 s con un **respaldo determinista** calculado con tus números; si la IA del stand responde después, sustituye el resultado y lo indica (también el dictamen de `#p3`). Si el servidor responde `429` (mucha gente a la vez) se avisa con un mensaje propio. En `#radar-tfg`, publicaciones y BOE se pintan en cuanto llegan y las series oficiales se completan en paralelo (corte de 8 s hacia la referencia offline).
 
 ## Día del evento (paso a paso)
 
@@ -34,17 +36,16 @@ Cada agente IA responde en ≤ 6 s con un **respaldo determinista** calculado co
    lms load ministral-3-14b-instruct-2512 --context-length 8192
    ```
    El servidor **no** carga modelos por su cuenta (salvo `LMSTUDIO_JIT=1`); sin modelo cargado usa la nube o el respaldo determinista.
-2. **Claves (opcional):** copia `.env_stand.example` como `.env_stand` y pon solo claves **desechables** (Gemini, Groq, Mistral u OpenRouter). Orden por defecto: gemini → groq → mistral → openrouter → lmstudio.
+2. **Claves (opcional):** copia `.env_stand.example` como `.env_stand` y pon solo claves **desechables** (hasta 5 de Gemini, Groq, Mistral u OpenRouter). Orden por defecto: gemini → groq → mistral → openrouter → lmstudio.
 3. **Servidor:** doble clic en `Arrancar_Stand_Sobremesa.bat`. Crea `.venv_stand`, instala `requirements_stand.txt` la primera vez, ofrece precargar el modelo y arranca en **http://127.0.0.1:8088** (si el 8088 está ocupado usa el siguiente libre y lo indica). Precalienta la caché de BCE, Eurostat y Overpass cada 14 minutos.
 4. **Túnel público** (otra ventana; instálalo una vez con `winget install --id Cloudflare.cloudflared -e`):
    ```
    cloudflared tunnel --url http://127.0.0.1:8088
    ```
-5. **Conectar la web al túnel en 5 segundos** (sin volver a publicar en GitHub Pages):
-   - toca **5 veces el logo** de la web o abre `…/index.html#config`, pega la URL `https://xxxx.trycloudflare.com`, pulsa **Probar** y **Guardar**; el panel muestra además un **QR** para configurar otros móviles, o
-   - abre la web con `?api=https://xxxx.trycloudflare.com`, o
-   - abre las pantallas con `pantallas.html?api=https://xxxx.trycloudflare.com`: todos los QR llevarán `?api=` y cada móvil que escanee quedará conectado a la IA del stand.
-6. **Sin Wi-Fi fiable:** `Arrancar_Modo_Local_Portatil.bat` sirve la carpeta en `http://127.0.0.1:8080` (o el siguiente puerto libre), abre `pantallas.html` e `index.html` y, si detecta el servidor del stand, le añade `?api=`. Con `--lan` los móviles de la misma red (p. ej. el hotspot del portátil) pueden entrar. Solo sirve una lista blanca (`/`, `index.html`, `pantallas.html`, `assets/` y `demos/`): `.env_stand`, archivos ocultos, scripts y listados de carpetas devuelven 403/404. Sin Internet, las experiencias usan la **Referencia offline**.
+5. **Conectar la web al túnel en 5 segundos** (sin volver a publicar en GitHub Pages): toca **5 veces el logo** de la web o abre `…/index.html#config`, pega la URL `https://xxxx.trycloudflare.com`, pulsa **Probar** y **Guardar**. En `#config`, **Borrar** vuelve al Worker institucional (`DEFAULT_API_STAND`) y **Usar modo autónomo (sin IA)** deja la sesión solo con cálculos deterministas. Mientras la web use un servidor que no sea el institucional, la cabecera muestra un aviso con su dominio.
+   - `?api=` en la URL de la web **solo** admite el Worker institucional exacto (`https://aiflu-stand.aiflu-uah.workers.dev`) y, con la web abierta en el mismo equipo, orígenes locales: los túneles y otros Workers se configuran a mano en `#config`.
+   - `pantallas.html?api=…` y `exportar_pantallas.py --api …` aceptan `https://*.trycloudflare.com` y `https://*.workers.dev` para los QR, pero el móvil solo aplicará el `?api=` si es el Worker institucional.
+6. **Sin Wi-Fi fiable:** `Arrancar_Modo_Local_Portatil.bat` sirve la carpeta en `http://127.0.0.1:8080` (o el siguiente puerto libre), abre `pantallas.html` e `index.html` y, si detecta el servidor del stand, le añade `?api=`. Con `--lan` los móviles de la misma red (p. ej. el hotspot del portátil) pueden entrar; arranca también `python servidor_stand.py --lan` (escucha en la red local y admite orígenes `http://` de IP privadas) y, en `#config` del móvil, pon `http://<IP del portátil>:8088` (solo se admite `http://` del mismo equipo desde el que se abrió la web). Solo sirve una lista blanca (`/`, `index.html`, `pantallas.html`, `assets/` y `demos/`): `.env_stand`, archivos ocultos, scripts y listados de carpetas devuelven 403/404. Sin Internet, las experiencias usan la **Referencia offline**.
 
 Comprobación rápida: `http://127.0.0.1:8088/api/health` indica qué proveedores de IA están activos y si LM Studio tiene un modelo cargado.
 
@@ -70,17 +71,24 @@ Comprobación rápida: `http://127.0.0.1:8088/api/health` indica qué proveedore
 ```
 .venv_stand\Scripts\python -m pytest tests_stand -v          (servidor: APIs reales, timeouts, IA simulada y real)
 .venv_stand\Scripts\python -m pytest tests_stand -m "not red and not lmstudio"   (sin Internet ni LM Studio)
-node --test tests_stand/frontend.test.cjs                    (Monte Carlo, parsers, APA, BibTeX, punto muerto)
+node --test tests_stand/frontend.test.cjs                    (Monte Carlo, parsers, APA, BibTeX, punto muerto, XSS, payback)
 node --test                                                  (todo lo anterior + Worker de Cloudflare con red simulada)
+npx wrangler deploy --dry-run                                (comprueba que el Worker empaqueta, sin desplegar)
 ```
+
+`tests_stand/cuerpos_radar_offline.cjs` genera con `radar.js` los cuerpos reales de los 4 ejemplos del Radar; lo usan los tests del Worker y de `servidor_stand.py` para comprobar que ninguno da `422`.
 
 ## Seguridad
 
 - El servidor lee las claves **solo** de `AI_Flu_Project/.env_stand` (parser propio de ruta fija; ni variables de entorno ni otros `.env`). Ninguna respuesta incluye claves y `/api/health` solo dice qué proveedor está configurado.
 - Ninguna clave de API está incluida en la web ni en el repositorio (`tests_stand` lo comprueba).
-- CORS solo para `https://estrella8124.github.io`, `http://localhost:*` y `http://127.0.0.1:*` (más los orígenes exactos de `CORS_ORIGINS` en `.env_stand`), sin credenciales.
-- Límites por IP pensados para el NAT del Wi-Fi universitario: IA 30/min por IP y 120/min en total; proxies 300/min por IP para aciertos de caché y 60/min solo para fallos de caché (los que salen a Internet). Peticiones idénticas simultáneas comparten una sola descarga.
+- CORS: el Worker solo admite `https://estrella8124.github.io` (localhost con `MODO_DEV=1` o `CORS_ORIGINS`); `servidor_stand.py` admite además `http://localhost:*` y `http://127.0.0.1:*` (y con `--lan` las IP privadas por `http://`). Sin credenciales.
+- Rutas IA solo con `Content-Type: application/json` (`415` si no): un `text/plain` sería una petición CORS simple sin preflight. `/api/vivienda` solo acepta `{datos}` estructurados y validados; el antiguo `prompt` libre se rechaza (`422`): el backend no es un relé abierto de LLM.
+- Tamaños en **bytes reales** leídos en streaming: 64 KB por petición (también con `Transfer-Encoding: chunked`, sin fiarse solo de `Content-Length`) y 6 MB por respuesta de un origen; se corta en cuanto se supera.
+- Límites por IP pensados para el NAT del Wi-Fi universitario: IA 90/min por IP y 120/min en total; proxies 300/min por IP para aciertos de caché y 60/min solo para fallos de caché (los que salen a Internet). Peticiones idénticas simultáneas comparten una sola descarga o llamada a la IA. En `servidor_stand.py`, `cf-connecting-ip` solo se cree si la conexión llega de `127.0.0.1`/`::1` (cloudflared en el mismo equipo).
 - Overpass solo acepta JSON `{lat, lon, radio (50–1000 m), categoria}` con la lista blanca de categorías de `#negocio`: la consulta Overpass QL se construye en el servidor.
+- Web: las citas de OpenAlex solo se muestran si son enteros válidos y todo se escapa; los enlaces de OpenAlex, OpenAIRE y BOE pasan por `urlSegura()` (solo `http:`/`https:`). La caché local separa backends y versiones de esquema.
+- `demos/scientia.html` carga Chart.js 4.6.3 y vis-network 10.1.7 con versión fija y `integrity` (SRI).
 - LM Studio: el plazo se fija antes de esperar turno en la cola; si quedan menos de 8 s útiles responde 503 al momento (la web ya mostró su respaldo a los 6 s).
 - Tamaños máximos de petición y proxies con lista blanca de parámetros.
 - TLS verificado con el almacén de certificados de Windows (`truststore`), también en redes con inspección HTTPS.

@@ -111,10 +111,16 @@
   }
   const lista = (x) => (x == null ? [] : Array.isArray(x) ? x : [x]);
   const txt = (x) => (x && typeof x === "object" ? (Array.isArray(x) ? txt(x[0]) : String(x.$ ?? x.content ?? "")) : String(x ?? "")).trim();
+  /* Solo http(s) absolutas: nada de javascript:, data: ni rutas relativas en los <a href> que pinta la web */
+  function urlSegura(u) {
+    if (u == null || typeof u === "object") return "";
+    try { const x = new URL(String(u).trim()); return x.protocol === "https:" || x.protocol === "http:" ? x.href : ""; } catch (e) { return ""; }
+  }
+  const citasValidas = (c) => (Number.isSafeInteger(c) && c >= 0 ? c : null);
   const doiLimpio = (d) => String(d || "").trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, "").replace(/^doi:\s*/i, "").toLowerCase();
 
   function parseOpenAlex(j, consultado, prefijo = "OA") {
-    return lista(j && j.results).map((w, i) => {
+    return lista(j && j.results).filter((w) => w && typeof w === "object").map((w, i) => {
       const doi = doiLimpio(w.doi), loc = w.primary_location || {}, src = loc.source || {};
       const autores = lista(w.authorships).map((a) => a && a.author && a.author.display_name).filter(Boolean);
       const paises = lista(w.authorships).flatMap((a) => lista(a && a.institutions).map((x) => x && x.country_code)).filter(Boolean);
@@ -123,11 +129,12 @@
       const conceptos = [...lista(w.keywords).map((k) => k && k.display_name), ...lista(w.topics).map((t) => t && t.display_name)].filter(Boolean);
       return { id: prefijo + (i + 1), fuente: "OpenAlex", consultado, etiqueta, tipo: ETQ[etiqueta], titulo: String(w.display_name || "(sin título)").replace(/<[^>]+>/g, ""),
         autores, anio: w.publication_year || null, revista: src.display_name || (pre ? "Repositorio" : ""), doi,
-        url: doi ? "https://doi.org/" + doi : loc.landing_page_url || w.id || "", citas: w.cited_by_count ?? null,
+        url: doi ? "https://doi.org/" + doi : urlSegura(loc.landing_page_url) || urlSegura(w.id), citas: citasValidas(w.cited_by_count),
         conceptos: [...new Set(conceptos)].slice(0, 6), hispano: paises.some((c) => HISP.has(c)) };
-    });
+    }).filter((r) => r.doi || r.url);     // sin DOI ni URL válida no se puede citar ni enlazar: se descarta
   }
-  function parseOpenAIRE(j, consultado) {
+  /* hispano (APA 7 / BibTeX con dos apellidos) solo en el ámbito España/UE: en Global hay apellidos internacionales */
+  function parseOpenAIRE(j, consultado, ambito = "es_ue") {
     const out = [];
     lista(j && j.response && j.response.results && j.response.results.result).forEach((r) => {
       const meta = (r && r.metadata && r.metadata["oaf:entity"] && r.metadata["oaf:entity"]["oaf:result"]) || {};
@@ -138,7 +145,7 @@
       const pd = pids.find((x) => x && typeof x === "object" && String(x["@classid"] || "").toLowerCase() === "doi" && x.$);
       const doi = pd ? doiLimpio(pd.$) : "";
       let url = "";
-      for (const x of inst) { for (const w of lista(x.webresource)) { url = txt(w && typeof w === "object" ? w.url : w); if (url) break; } if (url) break; }
+      for (const x of inst) { for (const w of lista(x.webresource)) { url = urlSegura(txt(w && typeof w === "object" ? w.url : w)); if (url) break; } if (url) break; }
       if (!titulo || !(doi || url)) return;
       const autores = lista(meta.creator).filter(Boolean).sort((a, b) => (+(a["@rank"]) || 99) - (+(b["@rank"]) || 99))
         .map((c) => (typeof c === "object" ? [c["@name"], c["@surname"]].filter(Boolean).join(" ") || txt(c) : String(c))).filter(Boolean);
@@ -148,7 +155,7 @@
       const etiqueta = /preprint|working|report|conference|informe/i.test(tipoInst) ? "pre" : /article|artículo/i.test(tipoInst) ? (revista ? "art" : "pre") : /thesis|tesis/i.test(tipoInst) ? "otro" : revista ? "art" : "otro";
       out.push({ id: "AIRE" + (out.length + 1), fuente: "OpenAIRE", consultado, etiqueta, tipo: ETQ[etiqueta] + (etiqueta === "otro" && tipoInst ? ` (${tipoInst})` : ""),
         titulo, autores, anio: parseInt(fecha, 10) || null, revista, doi, url: url || (doi ? "https://doi.org/" + doi : ""), citas: null,
-        conceptos: lista(meta.subject).map(txt).filter((s) => s && s.length < 60 && !/^\d/.test(s) && !/^(info:|ddc|jel|fos)/i.test(s)).slice(0, 6), hispano: true });
+        conceptos: lista(meta.subject).map(txt).filter((s) => s && s.length < 60 && !/^\d/.test(s) && !/^(info:|ddc|jel|fos)/i.test(s)).slice(0, 6), hispano: ambito === "es_ue" });
     });
     return out;
   }
@@ -158,7 +165,7 @@
       id: f.identificador, fuente: "BOE", consultado, etiqueta: "ley", tipo: ETQ.ley, titulo: String(f.titulo || "").replace(/\.$/, ""),
       rango: (f.rango && f.rango.texto) || "", departamento: (f.departamento && f.departamento.texto) || "", ambito: (f.ambito && f.ambito.texto) || "",
       anio: parseInt(String(f.fecha_disposicion || f.fecha_publicacion || "").slice(0, 4), 10) || null, numero: f.diario_numero || "",
-      url: f.url_html_consolidada || `https://www.boe.es/buscar/act.php?id=${f.identificador}`, eli: f.url_eli || "", citas: null }));
+      url: urlSegura(f.url_html_consolidada) || `https://www.boe.es/buscar/act.php?id=${f.identificador}`, eli: urlSegura(f.url_eli), citas: null }));
   }
   function puntuarLeyes(leyes, tema, max = 6) {
     const nuc = nucleares(tema);
@@ -252,6 +259,21 @@
     return `% Referencias generadas por el Radar de TFGs · AI Flu Project (UAH) · ${fecha}\n% Codificación: UTF-8. Importable en Zotero, Mendeley y JabRef.\n\n` + out.join("\n\n") + "\n";
   }
 
+  /* ---------- ficha HTML de un registro (todo escapado; enlaces solo http/https) ---------- */
+  const fecha = (d) => (d instanceof Date ? d : new Date(d)).toLocaleDateString("es-ES");
+  function ficha(r) {
+    const cl = { art: "art", pre: "pre", ley: "ley", otro: "otro" }[r.etiqueta] || "otro";
+    const meta = r.etiqueta === "ley"
+      ? `${escH(r.id)} · ${escH(r.rango)} · ${escH(r.departamento)} · ${escH(r.anio || "")}`
+      : `${escH((r.autores || []).slice(0, 3).join(", "))}${(r.autores || []).length > 3 ? " et al." : ""} · ${escH(r.anio || "s.f.")}${r.revista ? " · <i>" + escH(r.revista) + "</i>" : ""}`;
+    const url = urlSegura(r.url);
+    const enlace = r.doi ? `<a href="https://doi.org/${escH(r.doi)}" target="_blank" rel="noopener">DOI ${escH(r.doi)} ↗</a>`
+      : url ? `<a href="${escH(url)}" target="_blank" rel="noopener">Enlace oficial ↗</a>` : "";
+    const citas = r.fuente === "OpenAlex" && citasValidas(r.citas) != null ? ` · Citas según OpenAlex: <b>${escH(r.citas)}</b>` : r.fuente === "OpenAIRE" ? " · Citas: no disponibles en OpenAIRE" : "";
+    return `<div class="s-ref-item"><span class="s-etiqueta ${cl}">${escH(r.tipo)}</span><span class="s-tit">${escH(r.titulo)}</span>
+      <div class="s-meta">${meta}</div><div class="s-meta">${enlace}${enlace ? " · " : ""}Fuente: ${escH(r.fuente)}${r.tambienEn ? " (también en " + escH(r.tambienEn) + ")" : ""} · consultado ${escH(fecha(r.consultado))}${citas}</div></div>`;
+  }
+
   /* ---------- preguntas deterministas (solo con fuentes recuperadas) ---------- */
   function nombreNorma(titulo) {
     const m = /^(Ley Orgánica|Ley|Real Decreto-ley|Real Decreto Legislativo|Real Decreto|Decreto-ley|Decreto|Orden|Resolución)\s+[\w./-]+/i.exec(titulo || "");
@@ -278,8 +300,33 @@
     return P.filter((p) => p.fuentes.length).slice(0, 3);
   }
 
+  /* Cuerpo de POST /api/radar-tfg con los recortes de ESQ.radar (Worker) y RadarIn (servidor_stand.py): un tipo largo de
+     OpenAIRE como «Otro (libro, tesis…) (Bachelor thesis)» ya no provoca un 422 */
+  const corte = (s, n) => String(s ?? "").slice(0, n);
+  function cuerpoRadar(R) {
+    return { tema: corte(R.tema, 200), ambito: corte(R.ambito, 20),
+      fuentes: R.regs.slice(0, 16).map((r) => ({ id: corte(r.id, 40), tipo: corte(r.tipo, 40), titulo: corte(r.titulo, 380), anio: Number.isInteger(r.anio) ? r.anio : null,
+        revista: corte(r.revista, 190), fuente: corte(r.fuente, 30) })),
+      leyes: R.leyes.slice(0, 6).map((l) => ({ id: corte(l.id, 40), titulo: corte(l.titulo, 480), anio: Number.isInteger(l.anio) ? l.anio : null })),
+      series: R.series.filter((s) => s.es).slice(0, 6).map((s) => ({ id: corte(s.id, 60), nombre: corte(s.nombre, 200), valor: Number.isFinite(s.es.valor) ? s.es.valor : null,
+        periodo: corte(s.es.periodo, 20), fuente: corte(s.fuenteNombre, 40) })) };
+  }
+  /* Ejemplo de la referencia offline para un tema: exacto o, si falla la red, por palabras clave (raíz de 5 letras) */
+  function ejemploDe(tema) {
+    const exacto = EJEMPLOS.find((e) => plano(e.tema) === plano(tema));
+    if (exacto) return exacto;
+    const raices = (x) => new Set(nucleares(x).map((k) => k.slice(0, 5)));
+    const mio = raices(tema);
+    let mejor = null, max = 0;
+    for (const e of EJEMPLOS) {
+      const n = [...raices(e.tema)].filter((k) => mio.has(k)).length;
+      if (n > max) { max = n; mejor = e; }
+    }
+    return mejor;
+  }
+
   const API = { EJEMPLOS, SERIES, ETQ, palabrasClave, nucleares, aIngles, consultaBOE, seriesParaTema, parseOpenAlex, parseOpenAIRE, parseBOE, puntuarLeyes,
-    fusionar, porAnio, conceptosTop, partirNombre, autoresAPA, apa, bibtex, preguntasDeterministas, nombreNorma };
+    fusionar, porAnio, conceptosTop, partirNombre, autoresAPA, apa, bibtex, preguntasDeterministas, nombreNorma, urlSegura, cuerpoRadar, ejemploDe, ficha };
   if (NODE) { module.exports = API; return; }
 
   /* ======================= Interfaz ======================= */
@@ -303,9 +350,7 @@
       opciones: { timeout: 9000, cabeceras: { Accept: "application/json" } } });
   }
   async function serieOficial(id) {
-    const s = SERIES[id], codigo = id.split(":")[1];
-    const base = { id, codigo, nombre: s.nombre, unidad: s.unidad, serie: true, fuenteNombre: s.tipo === "wb" ? "Banco Mundial" : "Eurostat",
-      url: s.tipo === "wb" ? `https://data.worldbank.org/indicator/${codigo}?locations=ES` : `https://ec.europa.eu/eurostat/databrowser/view/${s.ds}/default/table` };
+    const s = SERIES[id], codigo = id.split(":")[1], base = baseSerie(id);
     try {
       if (s.tipo === "eurostat") {
         const r = await C.eurostat(s.ds, s.pref, ["ES", "EU27_2020"], 6);
@@ -320,12 +365,33 @@
       if (!por.ESP) throw new Error("sin dato de España");
       return { ...base, es: C.ultimo(por.ESP), ref: C.ultimo(por.WLD), refNombre: "Mundo", estado: r.estado };
     } catch (e) {
-      const off = await C.offline(), o = off && off.series && off.series[id];
-      if (o && o.es) return { ...base, es: o.es, ref: o.ue || o.mundo, refNombre: o.ue ? "UE-27" : "Mundo", estado: "offline", fecha: C.fechaOffline(off) };
-      return { ...base, es: null, estado: "error" };
+      return serieOffline(id, base);
     }
   }
-  const ejemploDe = (tema) => EJEMPLOS.find((e) => plano(e.tema) === plano(tema));
+  function baseSerie(id) {
+    const s = SERIES[id], codigo = id.split(":")[1];
+    return { id, codigo, nombre: s.nombre, unidad: s.unidad, serie: true, fuenteNombre: s.tipo === "wb" ? "Banco Mundial" : "Eurostat",
+      url: s.tipo === "wb" ? `https://data.worldbank.org/indicator/${codigo}?locations=ES` : `https://ec.europa.eu/eurostat/databrowser/view/${s.ds}/default/table` };
+  }
+  async function serieOffline(id, base = baseSerie(id)) {
+    const off = await C.offline(), o = off && off.series && off.series[id];
+    if (o && o.es) return { ...base, es: o.es, ref: o.ue || o.mundo, refNombre: o.ue ? "UE-27" : "Mundo", estado: "offline", fecha: C.fechaOffline(off) };
+    return { ...base, es: null, estado: "error" };
+  }
+  /* Serie con corte de 8 s: si la fuente oficial (Banco Mundial suele tardar) no ha respondido, se usa la referencia offline
+     y, si después llega el dato en vivo, alLlegar() lo sustituye */
+  const CORTE_SERIES_MS = 8000;
+  function serieConCorte(id, alLlegar) {
+    const vivo = serieOficial(id);
+    let tc;
+    const corte = new Promise((ok) => { tc = setTimeout(() => ok(null), CORTE_SERIES_MS); });
+    return Promise.race([vivo, corte]).then((r) => {
+      clearTimeout(tc);
+      if (r) return r;
+      vivo.then((v) => { if (v && v.estado !== "error" && v.estado !== "offline") alLlegar(v); }, () => {});
+      return serieOffline(id);
+    });
+  }
 
   async function analizar() {
     const tema = $("#r-tema").value.trim(), ambito = ($("#r-ambito button.on") || {}).dataset?.v || "es_ue";
@@ -336,6 +402,17 @@
     const en = aIngles(tema), principal = ambito === "global" && en ? en : tema;
     const kwAire = ambito === "global" && en ? en : nucleares(tema).join(" ") || tema;
     const sel = "select=id,doi,display_name,publication_year,type,authorships,primary_location,cited_by_count,keywords,topics";
+    // Las series (Banco Mundial puede tardar mucho) van aparte: no retrasan publicaciones ni BOE
+    const idsSeries = seriesParaTema(tema);
+    const tardias = {};                   // datos en vivo que llegan tras el corte, antes de que exista R de esta consulta
+    const actualizarSerie = (v) => {
+      if (yo !== consultaActual) return;
+      if (!R || R.yo !== yo) { tardias[v.id] = v; return; }
+      const i = R.series.findIndex((x) => x.id === v.id);
+      if (i < 0) return;
+      R.series[i] = v; G = null; pintarSeries(); pintarKpis(); dibujarGrafo();
+    };
+    const seriesP = Promise.all(idsSeries.map((id) => serieConCorte(id, actualizarSerie)));
     const tareas = {
       oa: openalex(principal, ambito, `per-page=12&${sel}`),
       oa2: ambito === "es_ue" && en ? openalex(en, ambito, `per-page=8&${sel}`) : Promise.resolve(null),
@@ -348,13 +425,12 @@
         const r2 = await boe(consultaBOE(tema, "o"));
         return { ...r2, datos: { data: [...lista(r1.datos && r1.datos.data), ...lista(r2.datos && r2.datos.data)] } };
       })(),
-      series: Promise.all(seriesParaTema(tema).map(serieOficial)),
     };
     const claves = Object.keys(tareas), res = await Promise.allSettled(Object.values(tareas));
     if (yo !== consultaActual) return;
     const ok = Object.fromEntries(claves.map((k, i) => [k, res[i].status === "fulfilled" ? res[i].value : null]));
     const err = Object.fromEntries(claves.map((k, i) => [k, res[i].status === "rejected" ? res[i].reason : null]));
-    // respaldo offline para los ejemplos
+    // respaldo offline para los ejemplos (por coincidencia exacta o por palabras clave si falló la red)
     const ej = ejemploDe(tema), off = ej && ["oa", "anios", "aire", "boe"].some((k) => !ok[k]) ? await C.offline() : null, snap = off && off.radar && off.radar[ej.id];
     const usar = (k, campo) => { if (ok[k] || !snap || !snap[campo]) return; ok[k] = { datos: snap[campo], estado: "offline", consultado: new Date(snap.consultado.replace(" ", "T")) }; };
     usar("oa", "openalex"); usar("anios", "por_anio"); usar("aire", "openaire"); usar("boe", "boe");
@@ -363,49 +439,54 @@
     const oa2 = ok.oa2 ? parseOpenAlex(ok.oa2.datos, fechaDe(ok.oa2), "OAen") : [];
     const vistos = new Set(oa.map((r) => r.doi));
     const oaTodos = [...oa, ...oa2.filter((r) => r.doi && !vistos.has(r.doi))];
-    const aire = ok.aire ? parseOpenAIRE(ok.aire.datos, fechaDe(ok.aire)) : [];
+    const aire = ok.aire ? parseOpenAIRE(ok.aire.datos, fechaDe(ok.aire), ambito) : [];
     const regs = fusionar(oaTodos, aire, 10, 6);
     regs.forEach((r, i) => { if (r.fuente === "OpenAlex") r.id = "OA" + (i + 1); });
     const leyes = ok.boe ? puntuarLeyes(parseBOE(ok.boe.datos, fechaDe(ok.boe)), tema) : [];
-    const series = (ok.series || []).filter(Boolean);
     const anios = ok.anios ? porAnio(ok.anios.datos) : null;
-    R = { tema, ambito, regs, leyes, series, anios, hoy, fuentes: ok, ms: performance.now() - t0, preguntas: null, origenPreguntas: "" };
+    // publicaciones y BOE ya: las series se pintan como «cargando» y se completan en paralelo (corte de 8 s a offline)
+    const series = idsSeries.map((id) => ({ ...baseSerie(id), es: null, estado: "cargando" }));
+    R = { yo, tema, ambito, regs, leyes, series, anios, hoy, fuentes: ok, ms: performance.now() - t0, preguntas: null, origenPreguntas: "" };
     G = null; $("#r-ficha").hidden = true;
     const est = (k, nombre, n) => ok[k] ? C.badge(ok[k].estado, `${nombre}: ${n}${ok[k].estado === "offline" ? " · ref. offline " + C.fechaOffline(off) : ""}`) : C.badge("error", `${nombre}: sin respuesta (${(err[k] && err[k].message) || "error"})`);
-    $("#r-estado").innerHTML = est("oa", "OpenAlex", oaTodos.length) + est("aire", "OpenAIRE", aire.length) + est("boe", "BOE", leyes.length) +
-      series.map((s) => C.badge(s.estado === "error" ? "error" : s.estado, `${s.fuenteNombre}: ${s.codigo}`)).join("") + C.badge("vivo", `⏱ ${num(R.ms / 1000, 1)} s`);
+    const estados = () => est("oa", "OpenAlex", oaTodos.length) + est("aire", "OpenAIRE", aire.length) + est("boe", "BOE", leyes.length) +
+      R.series.map((s) => C.badge(s.estado === "error" ? "error" : s.estado, `${s.fuenteNombre}: ${s.codigo}`)).join("") + C.badge("vivo", `⏱ ${num(R.ms / 1000, 1)} s`);
+    $("#r-estado").innerHTML = estados();
     $("#r-go").disabled = false;
     pintar();
+    const listas = await seriesP;
+    if (yo !== consultaActual) return;
+    listas.forEach((v) => { const i = R.series.findIndex((x) => x.id === v.id); if (i >= 0 && R.series[i].estado === "cargando") R.series[i] = tardias[v.id] || v; });
+    G = null; pintarSeries(); pintarKpis(); dibujarGrafo();
+    $("#r-estado").innerHTML = estados();
     preguntas();
   }
 
-  function pintar() {
+  function pintarKpis() {
     const { regs, leyes, series, anios } = R;
-    $("#r-res").hidden = false;
     const nArt = regs.filter((r) => r.etiqueta === "art").length, nPre = regs.filter((r) => r.etiqueta === "pre").length;
-    $("#r-kpis").innerHTML = [[nArt, "Artículos publicados"], [nPre, "Preprints / working papers"], [leyes.length, "Leyes BOE vigentes"], [series.filter((s) => s.es).length, "Series oficiales"],
+    const cargando = series.some((s) => s.estado === "cargando");
+    $("#r-kpis").innerHTML = [[nArt, "Artículos publicados"], [nPre, "Preprints / working papers"], [leyes.length, "Leyes BOE vigentes"],
+      [cargando ? "⏳" : series.filter((s) => s.es).length, "Series oficiales"],
       [anios ? num(anios.valores.reduce((a, b) => a + b, 0)) : "—", "Obras en OpenAlex (2000–2026)"]].map(([v, t]) => `<div class="kpi"><b>${v}</b><span>${t}</span></div>`).join("");
+  }
+  function pintarSeries() {
+    $("#r-series").innerHTML = R.series.map((s) => `<div class="s-serie"><span class="small mut">${escH(s.fuenteNombre)} · ${escH(s.codigo)}</span><br>${escH(s.nombre)}
+      <b>${s.es ? num(s.es.valor, s.es.valor < 100 ? 1 : 0) + " " + escH(s.unidad) : s.estado === "cargando" ? "⏳" : "—"}</b>
+      <span class="small">España${s.es ? " · " + escH(s.es.periodo) : ""}${s.ref ? ` · ${escH(s.refNombre)}: ${num(s.ref.valor, 1)}` : ""}</span><br>
+      ${C.badge(s.estado === "error" ? "error" : s.estado, C.ROTULO[s.estado] || s.estado)} <a href="${escH(s.url)}" target="_blank" rel="noopener">ver serie ↗</a></div>`).join("") || `<p class="mut">Sin series sugeridas.</p>`;
+  }
+  function pintar() {
+    const { regs, leyes, anios } = R;
+    $("#r-res").hidden = false;
+    pintarKpis();
     dibujarGrafo();
     if (anios) {
       C.barras($("#r-anios"), { etiquetas: anios.anios.map(String), valores: anios.valores, resaltar: (i) => anios.anios[i] >= 2024 });
       $("#r-anios-nota").textContent = `Fuente: OpenAlex · obras que coinciden con la búsqueda por año de publicación · consultado ${fecha(R.fuentes.anios.consultado)}${R.fuentes.anios.estado === "offline" ? " (referencia offline)" : ""}.`;
     } else { $("#r-anios-nota").textContent = "OpenAlex no respondió: sin recuento por años."; }
     $("#r-lista").innerHTML = [...regs, ...leyes].map(ficha).join("") || `<p class="mut">No se encontraron fuentes. Prueba con otras palabras o con el ámbito Global.</p>`;
-    $("#r-series").innerHTML = series.map((s) => `<div class="s-serie"><span class="small mut">${escH(s.fuenteNombre)} · ${escH(s.codigo)}</span><br>${escH(s.nombre)}
-      <b>${s.es ? num(s.es.valor, s.es.valor < 100 ? 1 : 0) + " " + escH(s.unidad) : "—"}</b>
-      <span class="small">España${s.es ? " · " + escH(s.es.periodo) : ""}${s.ref ? ` · ${escH(s.refNombre)}: ${num(s.ref.valor, 1)}` : ""}</span><br>
-      ${C.badge(s.estado === "error" ? "error" : s.estado, C.ROTULO[s.estado] || s.estado)} <a href="${escH(s.url)}" target="_blank" rel="noopener">ver serie ↗</a></div>`).join("") || `<p class="mut">Sin series sugeridas.</p>`;
-  }
-  const fecha = (d) => (d instanceof Date ? d : new Date(d)).toLocaleDateString("es-ES");
-  function ficha(r) {
-    const cl = { art: "art", pre: "pre", ley: "ley", otro: "otro" }[r.etiqueta];
-    const meta = r.etiqueta === "ley"
-      ? `${escH(r.id)} · ${escH(r.rango)} · ${escH(r.departamento)} · ${r.anio || ""}`
-      : `${escH((r.autores || []).slice(0, 3).join(", "))}${(r.autores || []).length > 3 ? " et al." : ""} · ${r.anio || "s.f."}${r.revista ? " · <i>" + escH(r.revista) + "</i>" : ""}`;
-    const enlace = r.doi ? `<a href="https://doi.org/${escH(r.doi)}" target="_blank" rel="noopener">DOI ${escH(r.doi)} ↗</a>` : `<a href="${escH(r.url)}" target="_blank" rel="noopener">Enlace oficial ↗</a>`;
-    const citas = r.fuente === "OpenAlex" && r.citas != null ? ` · Citas según OpenAlex: <b>${r.citas}</b>` : r.fuente === "OpenAIRE" ? " · Citas: no disponibles en OpenAIRE" : "";
-    return `<div class="s-ref-item"><span class="s-etiqueta ${cl}">${escH(r.tipo)}</span><span class="s-tit">${escH(r.titulo)}</span>
-      <div class="s-meta">${meta}</div><div class="s-meta">${enlace} · Fuente: ${escH(r.fuente)}${r.tambienEn ? " (también en " + escH(r.tambienEn) + ")" : ""} · consultado ${fecha(r.consultado)}${citas}</div></div>`;
+    pintarSeries();
   }
 
   /* ---------- grafo táctil ---------- */
@@ -492,10 +573,7 @@
     };
     if (!det.length) { pintarP([], ""); return; }
     $("#r-preguntas").innerHTML = `<p class="s-pensando">🤖 Proponiendo preguntas a partir de tus fuentes…</p>`;
-    const cuerpo = { tema: R.tema, ambito: R.ambito,
-      fuentes: R.regs.slice(0, 16).map((r) => ({ id: r.id, tipo: r.tipo, titulo: r.titulo.slice(0, 380), anio: r.anio, revista: (r.revista || "").slice(0, 190), fuente: r.fuente })),
-      leyes: R.leyes.slice(0, 6).map((l) => ({ id: l.id, titulo: l.titulo.slice(0, 480), anio: l.anio })),
-      series: R.series.filter((s) => s.es).map((s) => ({ id: s.id, nombre: s.nombre, valor: s.es.valor, periodo: s.es.periodo, fuente: s.fuenteNombre })) };
+    const cuerpo = cuerpoRadar(R);
     const completar = (ia) => { const extra = det.filter((d) => !ia.some((p) => p.pregunta === d.pregunta)); return [...ia, ...extra].slice(0, 3); };
     const r = await C.iaPost("/api/radar-tfg", cuerpo, { alTardar: (j) => { if (j && yo === consultaActual) pintarP(completar(j.resultado.preguntas), C.origenIA(j) + " · basado solo en las fuentes recuperadas"); } });
     if (yo !== consultaActual) return;

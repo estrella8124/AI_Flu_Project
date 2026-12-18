@@ -11,8 +11,9 @@
   /* ====== CONFIGURACIÓN DEL STAND ======
      API_STAND_URL: servidor del stand (servidor_stand.py, normalmente un túnel https://xxxx.trycloudflare.com).
      Vacía = modo autónomo: la web llama directamente a las APIs públicas y usa veredictos deterministas.
-     Se puede cambiar sin volver a publicar: ?api=https://xxxx.trycloudflare.com en la URL, o 5 toques en el logo / #config
-     (cualquier https://; se guarda en el móvil si el navegador lo permite).
+     Se puede cambiar sin volver a publicar: 5 toques en el logo / #config (cualquier https://, p. ej. un túnel
+     https://xxxx.trycloudflare.com; se guarda en el móvil si el navegador lo permite). ?api= en la URL solo admite el
+     Worker institucional (y orígenes locales en local). Si se conecta otro servidor, la cabecera muestra un aviso.
      DEFAULT_API_STAND: URL fija del backend 24/7 en Cloudflare Workers («Edición Universidad», ver DESPLIEGUE_CLOUDFLARE.md),
      p. ej. "https://aiflu-stand.TU-SUBDOMINIO.workers.dev". Rellena = la web usa la IA nada más abrirse, sin #config ni ?api=.
      Prioridad: #config guardado en el móvil / ?api= válido  >  API_STAND_URL  >  DEFAULT_API_STAND  >  modo autónomo.
@@ -21,7 +22,7 @@
   const DEFAULT_API_STAND = "https://aiflu-stand.aiflu-uah.workers.dev";
   const WORKER_URL = "";
   /* apiStand(), validarApi() y el panel #config están en assets/js/api_stand.js (validación centralizada con new URL():
-     https:// para remotos; ?api= solo admite https://….trycloudflare.com, https://….workers.dev u orígenes locales en local). */
+     https:// para remotos; ?api= solo admite el Worker institucional u orígenes locales en local). */
 </script>
 <style>
 :root{--bg:#070a14;--bg2:#0e1426;--card:#121a30;--line:#24304f;--tx:#eef2ff;--mut:#9fb0d6;--acc:#ffd23f;--cy:#38e1ff;--ok:#3ddc97;--bad:#ff5d73;--vio:#a78bfa;--r:16px}
@@ -80,13 +81,14 @@ nav.bottom a{flex:1;display:flex;flex-direction:column;align-items:center;gap:1p
 nav.bottom a i{font-style:normal;font-size:21px;line-height:1.1}nav.bottom a.on{color:var(--acc)}nav.bottom a.on i{transform:scale(1.12)}
 .hero{padding:18px 0 6px}.hero .mut{max-width:640px}
 footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
+#api-aviso{font-style:normal;font-size:12px;font-weight:700;color:#220;background:var(--acc);border-radius:99px;padding:2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}
 @media (min-width:760px){.two{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}}
 </style>
-<script src="assets/js/api_stand.js?v=20261217d" defer></script>
-<link rel="stylesheet" href="assets/css/stand.css?v=20261217c">
+<script src="assets/js/api_stand.js?v=20261218a" defer></script>
+<link rel="stylesheet" href="assets/css/stand.css?v=20261218a">
 </head>
 <body>
-<header class="top"><b id="logo" title="AI Flu Project">📊 AI Flu Project</b><span>Análisis Económico con IA · UAH</span></header>
+<header class="top"><b id="logo" title="AI Flu Project">📊 AI Flu Project</b><em id="api-aviso" role="status" hidden></em><span>Análisis Económico con IA · UAH</span></header>
 
 <main>
 <!-- ============================== INICIO ============================== -->
@@ -129,8 +131,8 @@ footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
     <a class="card pcard" href="#p2"><img loading="lazy" decoding="async" src="assets/p2_uah/fig1_presupuesto_uah_L_K_mantenimiento.webp" alt="Presupuesto UAH"><div class="in"><h3>2 · Financiación de la UAH</h3><div class="mut small">Presupuesto, capital y mantenimiento de una universidad pública.</div></div></a>
     <a class="card pcard" href="#p3"><img loading="lazy" decoding="async" src="assets/p3_vivienda/mapa_precio_m2.webp" alt="Mapa de precios de Madrid" style="object-position:center 70%"><div class="in"><h3>3 · Vivienda espacial Madrid</h3><div class="mut small">6.141 viviendas reales, mapa y dictamen IA.</div></div></a>
     <a class="card pcard" href="#p4"><img loading="lazy" decoding="async" src="assets/p4_abm/hotelling_convergencia.webp" alt="Simulación Hotelling"><div class="in"><h3>4 · ABM Hotelling y Salop</h3><div class="mut small">¿Por qué los competidores acaban juntos?</div></div></a>
-    <a class="card pcard" href="#p5"><img loading="lazy" decoding="async" src="assets/p5_juegos/captura_aula_arcade.webp" alt="Aula Arcade"><div class="in"><h3>5 · Videojuegos con IA</h3><div class="mut small">MINI DOOM y Aula Arcade: 21 juegos jugables.</div></div></a>
-    <a class="card pcard" href="#p6"><img loading="lazy" decoding="async" src="assets/p6_metasistema/grafico_4.webp" alt="Metasistema EY-ADE"><div class="in"><h3>6 · Metasistema EY-ADE</h3><div class="mut small">11 agentes IA + un co-auditor local: 0 despidos, 207 hallazgos auditados.</div></div></a>
+    <a class="card pcard" href="#p5"><img loading="lazy" decoding="async" src="assets/p5_juegos/captura_aula_arcade.webp" alt="Aula Arcade"><div class="in"><h3>5 · Videojuegos con IA</h3><div class="mut small">Aula Arcade: 20 juegos de la clase, jugables en el navegador.</div></div></a>
+    <a class="card pcard" href="#p6"><img loading="lazy" decoding="async" src="assets/p6_metasistema/grafico_4.webp" alt="Metasistema multiagente"><div class="in"><h3>6 · Metasistema multiagente</h3><div class="mut small">11 agentes IA + un co-auditor local: 0 despidos, 207 hallazgos auditados.</div></div></a>
   </div>
 
   <h3 id="mas">➕ Más proyectos del curso</h3>
@@ -255,7 +257,7 @@ footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
     <div>
       <div id="n-sat"></div>
       <div class="kpis" id="n-kpis"></div>
-      <canvas class="chart" id="n-flujo" aria-label="Flujo de caja acumulado a 24 meses"></canvas>
+      <canvas class="chart" id="n-flujo" aria-label="Posición neta (caja menos deuda pendiente) a 24 meses"></canvas>
       <h3 class="s-h3peq">Competidores más cercanos</h3>
       <ol id="n-lista" class="small s-competidores"></ol>
     </div>
@@ -404,12 +406,10 @@ footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
   <p class="hook">¿Puede una IA programar un videojuego contigo?</p>
   <div class="tabs" role="tablist"><button data-tab="res" aria-selected="true">📊 Nuestros resultados</button><button data-tab="sim" aria-selected="false">🎮 Juega ahora</button></div>
   <div class="panel on" data-panel="res">
-    <figure class="dark"><img loading="lazy" src="assets/p5_juegos/captura_minidoom.webp" alt="MINI DOOM"><figcaption>MINI DOOM: un shooter 3D con raycasting y sonido sintetizado, hecho con IA en un único archivo HTML de 320 KB.</figcaption></figure>
     <figure class="dark"><img loading="lazy" src="assets/p5_juegos/captura_aula_arcade.webp" alt="Aula Arcade"><figcaption>Aula Arcade (A2.2): galería que coordina y publica 20 juegos de la clase, con buscador y categorías.</figcaption></figure>
     <p class="mut">Lo que aprendimos: la IA acelera muchísimo, pero hay que iterar, depurar y probar en serio. Hubo decenas de scripts de arreglo antes de la versión final.</p>
   </div>
   <div class="panel" data-panel="sim">
-    <div class="card" style="margin:10px 0"><div class="in"><h3 style="margin-top:0">👹 MINI DOOM</h3><p class="mut small">Necesita <b>teclado y ratón</b>: ábrelo mejor en un ordenador.</p><a class="btn big" href="demos/mini-doom.html" target="_blank" rel="noopener">Jugar a MINI DOOM ↗</a></div></div>
     <div class="card" style="margin:10px 0"><div class="in"><h3 style="margin-top:0">🕹️ Aula Arcade · 20 juegos</h3><p class="mut small">Elige un juego de la galería. Algunos se juegan con teclado.</p><a class="btn big" href="demos/aula-arcade.html" target="_blank" rel="noopener">Abrir Aula Arcade ↗</a></div></div>
   </div>
 </section>
@@ -417,7 +417,7 @@ footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
 <!-- ============================== P6 ============================== -->
 <section class="view" id="v-p6" data-p="6">
   <span class="kicker">Proyecto 6 · Trabajo final individual</span>
-  <h2>Metasistema multiagente EY-ADE</h2>
+  <h2>Metasistema multiagente</h2>
   <p class="hook">¿Y si 11 agentes de IA trabajaran como una firma auditora… y otra IA local los auditara a ellos?</p>
   <div class="tabs" role="tablist"><button data-tab="res" aria-selected="true">📊 Nuestros resultados</button><button data-tab="sim" aria-selected="false">🎛️ Simula tú mismo</button></div>
   <div class="panel on" data-panel="res">
@@ -464,10 +464,11 @@ footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
 <dialog id="cfg" class="s-dialogo" aria-labelledby="cfg-tit">
   <form method="dialog">
     <h3 id="cfg-tit">⚙️ Configuración del stand</h3>
-    <p class="small mut">URL del servidor del stand (túnel cloudflared). Vacía = modo autónomo con respaldos deterministas.</p>
+    <p class="small mut">URL del servidor del stand (cualquier https://, p. ej. un túnel cloudflared). «Guardar» la usa en este móvil; «Borrar» olvida lo guardado y restaura el servidor institucional (DEFAULT_API_STAND); «Usar modo autónomo» trabaja sin IA en esta sesión, con cálculos deterministas.</p>
     <input id="cfg-url" type="url" inputmode="url" placeholder="https://xxxx.trycloudflare.com" autocomplete="off">
     <p class="small" id="cfg-actual"></p>
     <div class="s-acciones"><button type="button" class="btn" id="cfg-probar">Probar</button><button type="button" class="btn alt" id="cfg-guardar">Guardar en este móvil</button><button type="button" class="btn alt" id="cfg-borrar">Borrar</button></div>
+    <div class="s-acciones"><button type="button" class="btn alt" id="cfg-autonomo">Usar modo autónomo (sin IA)</button></div>
     <div id="cfg-salud" class="small"></div>
     <div id="cfg-qr" class="s-cfg-qr"></div>
     <button class="btn alt" value="cerrar">Cerrar</button>
@@ -475,6 +476,6 @@ footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
 </dialog>
 <div id="print-sheet" aria-hidden="true"></div>
 
-<script src="assets/js/app.js?v=20261217d" defer></script>
+<script src="assets/js/app.js?v=20261218a" defer></script>
 </body>
 </html>

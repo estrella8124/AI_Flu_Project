@@ -91,9 +91,9 @@ const SLIDES = [
     vis: `<img src="${A}p3_vivienda/mapa_precio_m2.webp" style="height:100%;object-fit:contain">` },
   { id: "p4", ancla: "#p4", chip: "Hotelling y Salop", q: "¿Por qué dos heladerías acaban siempre juntas?", cta: "Escanea y simula",
     vis: `<img class="white" src="${A}p4_abm/hotelling_convergencia.webp">` },
-  { id: "p5", ancla: "#p5", chip: "21 juegos jugables", q: "¿Puede una IA programar un videojuego contigo?", cta: "Escanea y juega",
-    vis: `<img src="${A}p5_juegos/captura_aula_arcade.webp" style="width:100%"><img class="inset br" src="${A}p5_juegos/captura_minidoom.webp">` },
-  { id: "p6", ancla: "#p6", chip: "Metasistema EY-ADE v6.0", q: "¿Y si 11 agentes IA auditaran un TFG?", cta: "Escanea y simula",
+  { id: "p5", ancla: "#p5", chip: "20 juegos jugables", q: "¿Puede una IA programar un videojuego contigo?", cta: "Escanea y juega",
+    vis: `<img src="${A}p5_juegos/captura_aula_arcade.webp" style="width:100%">` },
+  { id: "p6", ancla: "#p6", chip: "Metasistema multiagente v6.0", q: "¿Y si 11 agentes IA auditaran un TFG?", cta: "Escanea y simula",
     vis: `<img class="white" src="${A}p6_metasistema/v6_grafico_1.webp" style="width:100%"><img class="inset br white" src="${A}p6_metasistema/v6_grafico_3.webp">` },
 ];
 
@@ -106,10 +106,13 @@ const desdeOrigen = () => {
   } catch (e) { return ""; }
 };
 const base = (() => { const b = url(qs.get("base")) || desdeOrigen() || BASE_URL; return b.endsWith("/") ? b : b + "/"; })();
-/* ?api= de los QR: solo túneles https://….trycloudflare.com (lo único que la web acepta en ?api=, ver assets/js/api_stand.js) */
-const apiTunel = (u) => { try { const x = new URL(u); return x.protocol === "https:" && /^[a-z0-9-]+\.trycloudflare\.com$/.test(x.hostname) ? x.origin : ""; } catch (e) { return ""; } };
+/* ?api= de los QR: solo https://….trycloudflare.com o https://….workers.dev (misma validación que exportar_pantallas.py --api).
+   Ojo: la web (assets/js/api_stand.js) solo acepta en ?api= el Worker institucional; otros servidores se configuran en #config. */
+const ETQ = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
+const HOST_API = new RegExp(`^(?:${ETQ}\\.trycloudflare\\.com|(?:${ETQ}\\.){1,2}workers\\.dev)$`);
+const apiTunel = (u) => { try { const x = new URL(u); return x.protocol === "https:" && !x.username && !x.password && HOST_API.test(x.hostname) ? x.origin : ""; } catch (e) { return ""; } };
 const api = apiTunel(qs.get("api") || API_STAND_URL);
-if ((qs.get("api") || API_STAND_URL) && !api) console.warn("API del stand ignorada en los QR: debe ser https://….trycloudflare.com");
+if ((qs.get("api") || API_STAND_URL) && !api) console.warn("API del stand ignorada en los QR: debe ser https://….trycloudflare.com o https://….workers.dev");
 const enlace = (ancla) => base + (api ? "?api=" + encodeURIComponent(api) : "") + ancla;
 const qr = (u) => `<div class="qr" data-url="${u}">${QR.svg(u, { ecl: "M", border: 2 })}</div>`;
 const html = SLIDES.map((s, i) => {

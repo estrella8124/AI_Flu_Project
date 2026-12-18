@@ -84,8 +84,9 @@ footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
 #api-aviso{font-style:normal;font-size:12px;font-weight:700;color:#220;background:var(--acc);border-radius:99px;padding:2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}
 @media (min-width:760px){.two{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}}
 </style>
-<script src="assets/js/api_stand.js?v=20261218a" defer></script>
-<link rel="stylesheet" href="assets/css/stand.css?v=20261218a">
+<script src="assets/js/api_stand.js?v=20261218b" defer></script>
+<link rel="stylesheet" href="assets/css/stand.css?v=20261218b">
+<link rel="stylesheet" href="assets/css/proyectos.css?v=20261218b">
 </head>
 <body>
 <header class="top"><b id="logo" title="AI Flu Project">📊 AI Flu Project</b><em id="api-aviso" role="status" hidden></em><span>Análisis Económico con IA · UAH</span></header>
@@ -138,7 +139,7 @@ footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
   <h3 id="mas">➕ Más proyectos del curso</h3>
   <div class="grid">
     <div class="card"><div class="in"><b>🔬 Scientia · RefLab (A2.3)</b><p class="mut small">Laboratorio cienciométrico en HTML. Pesa ~6 MB: se abre aparte para no ralentizar esta web.</p><a class="btn alt" href="demos/scientia.html" target="_blank" rel="noopener">Abrir Scientia ↗</a></div></div>
-    <div class="card"><div class="in"><b>🧮 Contador de tokens para Gemini</b><p class="mut small">Herramienta para estimar el coste de un prompt. No incluye ninguna clave: usa la tuya.</p><a class="btn alt" href="demos/contador-tokens/index.html" target="_blank" rel="noopener">Abrir contador ↗</a></div></div>
+    <div class="card"><div class="in"><b>🧮 TokenDiet + Contador de Tokens para Gemini</b><p class="mut small">Reduce tus CSV, Excel, PDF o apuntes antes de enviarlos a Gemini, comprueba si caben en tu plan y divídelos en partes con los mensajes listos. Todo en tu navegador; recuento exacto opcional sin clave.</p><a class="btn alt" href="demos/contador-tokens/index.html" target="_blank" rel="noopener">Abrir TokenDiet ↗</a></div></div>
   </div>
 </section>
 
@@ -292,6 +293,14 @@ footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
     <p style="margin-top:14px"><a class="btn" href="demos/dashboard-multimodal.html" target="_blank" rel="noopener">Abrir el dashboard completo (5 MB) ↗</a></p>
   </div>
   <div class="panel" data-panel="sim">
+    <div class="ctrl p1-analizador">
+      <h3 style="margin-top:2px">🗞️ Analizador de discurso / titular financiero en vivo</h3>
+      <p class="small mut">Como el módulo de audio del cuaderno, pero con lo que pegues tú: la IA extrae el tema, la cita clave y el tono de −1 (dovish, expansivo) a +1 (hawkish, restrictivo), y ese tono mueve el Monte Carlo de abajo.</p>
+      <div class="m6-rapidos" id="p1-ejemplos" aria-label="Ejemplos reales"></div>
+      <label class="p-campo">Titular o párrafo financiero (máx. 600 caracteres)<textarea id="p1-texto" rows="3" maxlength="600" placeholder="Pega un comunicado de un banco central, un titular de mercados o unos resultados…"></textarea></label>
+      <div class="row"><button class="btn" id="p1-analizar">Analizar y aplicar al Monte Carlo</button><span class="small mut" id="p1-cuenta" style="flex:0 0 auto;align-self:center">0/600</span></div>
+      <div id="p1-resultado" aria-live="polite"></div>
+    </div>
     <p class="mut">Monte Carlo de Merton con saltos, calibrado con nuestros parámetros multimodales reales. Mueve los mandos y mira cómo cambian el riesgo y la rentabilidad a un año.</p>
     <div class="ctrl">
       <label>Capital inicial <output id="o1cap"></output></label><input type="range" id="s1cap" min="10000" max="1000000" step="10000" value="100000">
@@ -334,6 +343,17 @@ footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
     <h3>Flujos anuales (M€)</h3><canvas class="chart" id="c2f"></canvas>
     <div class="kpis" id="k2sim"></div>
     <p class="note">Modelo calibrado con <i>dinamica_capital_depreciacion_uah.csv</i>: depreciación del 8,5 % sobre el capital del año anterior y un mantenimiento del 6 % de la inversión acumulada. Los puntos son los datos reales del informe (2026-2031).</p>
+    <h3>🧱 Cuello de botella de Leontief y brecha salarial de Becker</h3>
+    <p class="mut small">La mejora del egresado necesita a la vez capital, un currículo relevante y una evaluación exigente: ΔY = min(α·ΔK, β·ΔI<sub>doc</sub>, γ·ΔD<sub>eval</sub>). Lo que la universidad no enseña lo paga la empresa adiestrando (C<sub>train</sub>) y se descuenta del salario inicial.</p>
+    <div class="m6-rapidos" id="p2-escenarios" aria-label="Escenarios rápidos"></div>
+    <div class="ctrl">
+      <label>Relevancia curricular (Python, datos e IA) <output id="o2rel"></output></label><input type="range" id="s2rel" min="0" max="100" step="1" value="15">
+      <label>Exigencia evaluadora (índice 0-100) <output id="o2exi"></output></label><input type="range" id="s2exi" min="0" max="100" step="1" value="35">
+      <p class="small mut" id="p2-escenario-ayuda">Los mandos de inversión, depreciación y mantenimiento de arriba también cuentan: fijan el capital útil de 2031.</p>
+    </div>
+    <div class="two"><div id="p2-leontief"></div><div id="p2-becker"></div></div>
+    <h3>Capital útil 2026–2031 (M€)</h3><canvas class="chart" id="c2util"></canvas>
+    <p class="note">ΔK: variación del capital útil de 2031 frente a 2025 (en puntos). Base de 2026: 15 % de créditos con Python, datos o IA y exigencia 35. Calibración: el plan de inversión del informe basta para cerrar toda la brecha si no hay otros cuellos; β y γ reproducen los Escenarios 1 (33.400 €) y 2 (35.600 €) del informe. Salarios: base media de cotización a 4 años, ADE-UAH 30.450 € y UC3M 36.800 €.</p>
   </div>
 </section>
 
@@ -367,8 +387,22 @@ footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
     <div class="kpis" id="k3sim"></div>
     <h3>Las más baratas por m² que encajan</h3>
     <div style="overflow-x:auto"><table id="t3top"></table></div>
+    <h3>🏷️ Tasador hedónico rápido: ¿está caro o barato?</h3>
+    <p class="small mut">Modelo hedónico estimado aquí mismo con las 6.141 viviendas reales: ln(precio) según superficie, habitaciones, distancia al metro, antigüedad y distrito. Como en el mapa de valoración del cuaderno, |z| &gt; 1 marca una oportunidad o una vivienda sobrevalorada.</p>
+    <div class="ctrl p3-tasador">
+      <div class="p3-campos">
+        <label class="p-campo">Distrito<select id="t3distrito"></select></label>
+        <label class="p-campo">Superficie (m²)<input id="t3m2" type="number" min="15" max="1000" step="1" inputmode="numeric"></label>
+        <label class="p-campo">Habitaciones<input id="t3hab" type="number" min="0" max="10" step="1" inputmode="numeric"></label>
+        <label class="p-campo">Distancia al metro (km)<input id="t3metro" type="number" min="0" max="10" step="0.05" inputmode="decimal"></label>
+        <label class="p-campo">Año de construcción<input id="t3anio" type="number" min="1800" max="2026" step="1" inputmode="numeric"></label>
+        <label class="p-campo">Precio pedido (€)<input id="t3precio" type="number" min="10000" max="20000000" step="1000" inputmode="numeric"></label>
+      </div>
+      <div class="row"><button class="btn alt" id="b3tipica">↺ Vivienda típica del distrito</button></div>
+    </div>
+    <div id="t3res" aria-live="polite"></div>
     <h3>🤖 Dictamen IA</h3>
-    <button class="btn" id="b3ia">Pedir dictamen de mi búsqueda</button>
+    <div class="row"><button class="btn" id="b3ia">Pedir dictamen de mi búsqueda</button><button class="btn alt" id="b3iaTas">Dictamen de esta tasación</button></div>
     <p class="small mut" id="p3iaModo"></p>
     <div class="dictamen" id="d3" hidden></div>
   </div>
@@ -390,12 +424,25 @@ footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
       <div class="seg" id="g4mode"><button data-m="h" class="on">🏖️ Playa (Hotelling)</button><button data-m="s">⭕ Paseo (Salop)</button></div>
       <label for="s4dist">Distribución de bañistas</label>
       <select id="s4dist"><option value="u">Uniforme</option><option value="n">Normal (concentrados en el centro)</option><option value="b">Bimodal (dos zonas llenas)</option></select>
+      <label>Precio de reserva v (lo máximo que paga un bañista) <output id="o4v"></output></label><input type="range" id="s4v" min="1.1" max="3" step="0.05" value="3">
+      <label>Calidad extra del carrito A <output id="o4q"></output></label><input type="range" id="s4q" min="0" max="1" step="0.05" value="0">
+      <label>Coste de transporte t (por recorrer toda la playa) <output id="o4t"></output></label><input type="range" id="s4t" min="0.5" max="4" step="0.1" value="2">
       <div class="row"><button class="btn" id="b4play">▶ Play</button><button class="btn alt" id="b4step">⏭ Paso</button><button class="btn alt" id="b4clear">🗑 Vaciar</button></div>
     </div>
-    <p class="small mut">👆 <b>Toca la playa o el círculo</b> para añadir un carrito (máximo 8).</p>
+    <p class="small mut">👆 <b>Toca la playa o el círculo</b> para añadir un carrito (máximo 8). Precio del helado: 1 €. Un bañista compra solo si v + calidad − 1 € − t·distancia ≥ 0.</p>
     <canvas id="abmCanvas" width="800" height="600"></canvas>
     <div class="shares" id="sh4"></div>
     <p class="small" id="st4"></p>
+    <div class="kpis" id="k4"></div>
+    <div class="two">
+      <div class="ctrl" id="salop4">
+        <h3 style="margin-top:2px">⭕ Salop con costes fijos</h3>
+        <label>Coste fijo por carrito F <output id="o4f"></output></label><input type="range" id="s4f" min="0.01" max="0.2" step="0.005" value="0.05">
+        <div id="r4salop"></div>
+        <div class="row"><button class="btn alt" id="b4libre">Colocar los carritos de libre entrada</button></div>
+      </div>
+      <div class="ctrl" id="cournot4"><h3 style="margin-top:2px">⚖️ ¿Y si compitieran como en Cournot?</h3><div id="r4cournot"></div></div>
+    </div>
   </div>
 </section>
 
@@ -410,7 +457,23 @@ footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
     <p class="mut">Lo que aprendimos: la IA acelera muchísimo, pero hay que iterar, depurar y probar en serio. Hubo decenas de scripts de arreglo antes de la versión final.</p>
   </div>
   <div class="panel" data-panel="sim">
-    <div class="card" style="margin:10px 0"><div class="in"><h3 style="margin-top:0">🕹️ Aula Arcade · 20 juegos</h3><p class="mut small">Elige un juego de la galería. Algunos se juegan con teclado.</p><a class="btn big" href="demos/aula-arcade.html" target="_blank" rel="noopener">Abrir Aula Arcade ↗</a></div></div>
+    <div class="p5-hero">
+      <img src="assets/p5_juegos/captura_aula_arcade.webp" alt="Galería de Aula Arcade con los juegos de la clase" loading="lazy" decoding="async">
+      <div class="p5-texto">
+        <span class="kicker">20 juegos · hechos con IA</span>
+        <h3>🕹️ Aula Arcade</h3>
+        <p class="mut small">La galería de la clase: cada alumno programó su juego con ayuda de la IA y la web los coordina todos con buscador y categorías. Se juega en el navegador, sin instalar nada.</p>
+        <a class="btn big" href="demos/aula-arcade.html" target="_blank" rel="noopener">Jugar en Aula Arcade ↗</a>
+      </div>
+    </div>
+    <div class="p5-cats" aria-label="Categorías de los 20 juegos">
+      <span>🕹️ Arcade <b>7</b></span><span>⚔️ Acción <b>4</b></span><span>🏃 Plataformas <b>4</b></span><span>🎯 Habilidad <b>2</b></span><span>⚽ Deportes <b>2</b></span><span>🔤 Palabras <b>1</b></span>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><b>20</b><span>Juegos de la clase</span></div><div class="kpi"><b>6</b><span>Categorías</span></div>
+      <div class="kpi"><b>1</b><span>Web que los coordina</span></div><div class="kpi"><b>0</b><span>Instalaciones necesarias</span></div>
+    </div>
+    <p class="note">En el móvil van mejor los de Habilidad y Palabras (táctiles); varios de Acción y Plataformas se juegan con teclado, mejor en un ordenador del stand.</p>
   </div>
 </section>
 
@@ -433,19 +496,25 @@ footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
     <div id="p6figs"></div>
   </div>
   <div class="panel" data-panel="sim">
-    <p class="mut">Sensibilidad de los escenarios del TFG generado (pymes industriales españolas). Reparte la probabilidad entre escenarios y cambia el crecimiento y el horizonte.</p>
-    <div class="ctrl">
-      <label>Crecimiento del PIB real <output id="o6g"></output></label><input type="range" id="s6g" min="-4" max="6" step="0.1" value="2.8">
-      <label>Horizonte <output id="o6h"></output></label><input type="range" id="s6h" min="2027" max="2035" step="1" value="2030">
-      <label>Probabilidad escenario adverso <output id="o6pa"></output></label><input type="range" id="s6pa" min="0" max="100" step="1" value="25">
-      <label>Probabilidad escenario favorable <output id="o6pf"></output></label><input type="range" id="s6pf" min="0" max="100" step="1" value="25">
-      <div class="small mut">Escenario base = <b id="o6pb"></b></div>
-      <div class="row"><button class="btn alt" id="b6reset">↺ Reiniciar</button></div>
+    <p class="mut">Encarga tú un trabajo a la firma: el Socio Director planifica, tres analistas redactan citando artículos reales de OpenAlex, el Revisor Senior y el Socio de Calidad auditan (y despiden si hace falta) y un co-auditor independiente pone su nota. Apaga los controles para ver por qué la versión final no despidió a nadie.</p>
+    <div class="ctrl m6-config">
+      <label class="s-campo">Tema de investigación<input id="m6-tema" type="text" maxlength="200" value="Vivienda en España 1945–2026" autocomplete="off"></label>
+      <div class="m6-rapidos" id="m6-rapidos" aria-label="Temas rápidos"></div>
+      <div class="m6-dos">
+        <label class="s-campo">Universidad / Rama<select id="m6-rama"></select></label>
+        <div><span class="s-etq">Enfoque</span><div class="seg" id="m6-enfoque"><button type="button" data-v="mixto" class="on">Mixto</button><button type="button" data-v="empirico">Empírico</button><button type="button" data-v="revision_sistematica">Revisión sist.</button></div></div>
+      </div>
+      <div class="m6-interruptores">
+        <label class="m6-int"><input type="checkbox" id="m6-memoria" checked><span><b>🧠 Memoria de la Firma</b><em>Lecciones de encargos anteriores. Apagada = v3 sin memoria, propensa a rechazos y despidos.</em></span></label>
+        <label class="m6-int"><input type="checkbox" id="m6-dois" checked><span><b>🔒 Control Duro de DOIs</b><em>Artículos reales de OpenAlex en vivo y bloqueo automático de cualquier cita fuera de la lista.</em></span></label>
+        <label class="m6-int"><input type="checkbox" id="m6-doble" checked><span><b>⚖️ Co-Auditor Independiente</b><em>Segunda nota de un auditor crítico (en la v6.0, el modelo local frente a la nube).</em></span></label>
+      </div>
+      <button type="button" class="btn big" id="m6-lanzar">🚀 Lanzar encargo multiagente</button>
+      <p class="small mut" id="m6-modo"></p>
     </div>
-    <h3>ROA esperado (%)</h3><canvas class="chart" id="c6roa"></canvas>
-    <h3>Gastos financieros / EBITDA (%)</h3><canvas class="chart" id="c6gf"></canvas>
-    <div class="kpis" id="k6sim"></div>
-    <p class="note">Los escenarios 2024-2027 son los del TFG de pymes industriales que generó una ejecución anterior del metasistema, que los marca como <b>ilustrativos</b>. A partir de 2027 se extrapola la tendencia amortiguada. Sensibilidad al PIB: +0,3 pp de ROA y −1 pp de ratio por cada punto de crecimiento sobre el 2,8 % de 2025 (Banco Mundial).</p>
+    <div id="m6-fuentes"></div>
+    <div id="m6-traza" class="m6-traza" aria-live="polite"></div>
+    <p class="note">Simulador fiel al metasistema v6.0: misma jerarquía de 4 niveles, mismo control duro de citas (ninguna fuera de la lista de OpenAlex), misma plantilla y ranking de modelos para el acta y lecciones reales de la memoria de la firma. Con la IA del stand, el servidor audita lo que redacta la IA; sin ella, se usa el respaldo determinista con las mismas reglas.</p>
   </div>
 </section>
 </main>
@@ -476,6 +545,6 @@ footer{color:var(--mut);font-size:12.5px;text-align:center;padding:24px 10px}
 </dialog>
 <div id="print-sheet" aria-hidden="true"></div>
 
-<script src="assets/js/app.js?v=20261218a" defer></script>
+<script src="assets/js/app.js?v=20261218b" defer></script>
 </body>
 </html>

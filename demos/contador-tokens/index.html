@@ -1,175 +1,187 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Contador de tokens para Gemini</title>
-  <meta name="description" content="Calcula cuántos tokens ocupan tus archivos y tu prompt antes de enviarlos a Gemini y compáralo con la ventana de contexto." />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TokenDiet + Contador de Tokens para Gemini · AI Flu Project</title>
+<meta name="description" content="Reduce lo que envías a Gemini sin perder información, comprueba si cabe en tu plan y divídelo en partes con los mensajes listos para copiar. Todo se procesa en tu navegador.">
+<meta name="theme-color" content="#070a14">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧮</text></svg>">
+<link rel="stylesheet" href="styles.css?v=20261218b">
+<script>
+  /* Servidor del stand para el recuento exacto (POST /api/tokens). Mismo criterio que index.html:
+     #config guardado en el móvil / ?api= institucional  >  API_STAND_URL  >  DEFAULT_API_STAND (Worker 24/7)  >  sin servidor.
+     Aquí no hay ninguna clave: el Worker usa sus propios secretos y solo devuelve el número de tokens. */
+  const API_STAND_URL = "";
+  const DEFAULT_API_STAND = "https://aiflu-stand.aiflu-uah.workers.dev";
+</script>
+<script src="../../assets/js/api_stand.js?v=20261218b" defer></script>
+<script src="tokendiet.js?v=20261218b" defer></script>
+<script src="app.js?v=20261218b" defer></script>
 </head>
 <body>
-  <div class="bg-orbs" aria-hidden="true">
-    <span class="orb orb-1"></span><span class="orb orb-2"></span><span class="orb orb-3"></span>
+<header class="cab">
+  <a class="volver" href="../../index.html#mas">← AI Flu Project</a>
+  <div class="marca">
+    <span class="logo" aria-hidden="true">🧮</span>
+    <div>
+      <h1>TokenDiet <span>+ Contador de Tokens para Gemini</span></h1>
+      <p>Reduce lo que envías a Gemini sin perder información, comprueba si cabe en tu plan y divídelo en partes con los mensajes listos para copiar.</p>
+    </div>
   </div>
+  <span class="pastilla" title="Tus archivos se leen y se optimizan en este dispositivo. Solo salen de él si pides el recuento exacto."><i></i> 100 % en tu navegador</span>
+</header>
 
-  <header class="site-header">
-    <div class="brand">
-      <div class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24"><path d="M12 2c.6 5.3 4.7 9.4 10 10-5.3.6-9.4 4.7-10 10-.6-5.3-4.7-9.4-10-10 5.3-.6 9.4-4.7 10-10z"/></svg>
-      </div>
-      <div>
-        <h1>Contador de tokens <span class="grad-text">para Gemini</span></h1>
-        <p class="subtitle">Descubre cuánto ocupa lo que envías y si cabe en la ventana de contexto.</p>
-      </div>
+<main class="rejilla">
+  <!-- ======================= 1 · DATOS ======================= -->
+  <section class="tarjeta a-datos" aria-labelledby="t-datos">
+    <h2 id="t-datos"><b>1</b> Tus datos</h2>
+    <label class="zona" id="zona" for="archivo">
+      <input id="archivo" type="file" multiple hidden>
+      <span class="zona-ico" aria-hidden="true">⬆️</span>
+      <span class="zona-tit">Arrastra aquí tus archivos o <u>toca para elegir</u></span>
+      <span class="zona-ayuda">CSV · Excel · JSON · TXT y Markdown · PDF · Word · notebooks · código. Imágenes, audio y vídeo: solo recuento.</span>
+    </label>
+    <details class="pegar" id="pegar-d">
+      <summary>📋 O pega un texto o unas celdas copiadas de una hoja de cálculo</summary>
+      <textarea id="pegado" rows="6" placeholder="Pega aquí un texto, un CSV o celdas copiadas de una hoja de cálculo…"></textarea>
+      <div class="fila-botones"><button type="button" id="b-pegado" class="btn">Añadir</button><span class="ayuda" id="pegado-tipo"></span></div>
+    </details>
+    <ul id="lista" class="lista" aria-live="polite"></ul>
+    <button type="button" id="b-quitar" class="btn fantasma peq" hidden>Quitar todos</button>
+  </section>
+
+  <!-- ======================= 2 · PETICIÓN ======================= -->
+  <section class="tarjeta a-peticion" aria-labelledby="t-pet">
+    <h2 id="t-pet"><b>2</b> Qué quieres que haga Gemini</h2>
+    <label class="campo">Tu petición
+      <textarea id="peticion" rows="3" maxlength="2000" placeholder="Ej.: Resume los resultados principales y compara los grupos con cifras exactas."></textarea>
+    </label>
+    <label class="campo">Contexto
+      <textarea id="contexto" rows="3" maxlength="3000" placeholder="Ej.: Es para un trabajo de clase; los datos son de una encuesta anónima a estudiantes."></textarea>
+    </label>
+    <label class="check"><input type="checkbox" id="repetir"> Repetir petición y contexto al principio de cada parte</label>
+    <div class="fila-botones">
+      <button type="button" id="b-limpiar" class="btn fantasma peq">Limpiar</button>
+      <span class="ayuda">Se usa en los mensajes y en la ficha de contexto. Se guarda solo en este navegador.</span>
     </div>
-    <div class="privacy-pill" title="Los archivos se analizan en tu navegador. Solo se envían a Google si usas el conteo exacto con tu API key.">
-      <span class="dot"></span> Análisis local en tu navegador
-    </div>
-  </header>
+  </section>
 
-  <main class="layout">
-    <!-- Columna izquierda -->
-    <section class="col-main">
-      <div class="card">
-        <div class="card-head">
-          <h2>1 · Archivos</h2>
-          <button id="btn-clear" class="btn btn-ghost btn-sm" type="button" hidden>Quitar todos</button>
-        </div>
-
-        <label id="dropzone" class="dropzone" for="file-input">
-          <input id="file-input" type="file" multiple hidden />
-          <div class="dz-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
-          </div>
-          <p class="dz-title">Arrastra aquí tus archivos o <span class="grad-text">haz clic para elegir</span></p>
-          <p class="dz-hint">PDF, CSV, Excel, Word, notebooks .ipynb, código, texto, imágenes, audio y vídeo</p>
-        </label>
-
-        <ul id="file-list" class="file-list"></ul>
+  <!-- ======================= 3 · CONFIGURACIÓN ======================= -->
+  <section class="tarjeta a-config" aria-labelledby="t-conf">
+    <h2 id="t-conf"><b>3</b> Configuración</h2>
+    <details class="grupo" open>
+      <summary>Tu Gemini</summary>
+      <label class="campo">¿Qué plan de Gemini usas?
+        <select id="plan"></select>
+      </label>
+      <p class="ayuda" id="plan-ayuda"></p>
+      <span class="etq">¿Dónde vas a usar los archivos?</span>
+      <div class="seg" id="destino" role="group" aria-label="Destino">
+        <button type="button" data-v="chat" class="on">Chat normal (adjuntos)</button>
+        <button type="button" data-v="cuaderno">Cuaderno / NotebookLM (fuentes)</button>
       </div>
-
-      <div class="card">
-        <div class="card-head">
-          <h2>2 · Tu mensaje (prompt)</h2>
-          <span id="prompt-tokens" class="chip">0 tokens</span>
-        </div>
-        <textarea id="prompt-input" rows="6" placeholder="Pega aquí el texto que le escribes a Gemini (opcional)…"></textarea>
-        <label class="row-check">
-          <span>Historial previo de la conversación (tokens aprox.)</span>
-          <input id="history-input" type="number" min="0" step="1000" value="0" />
-        </label>
-        <p class="muted small">En un chat largo, Gemini vuelve a leer todos los mensajes y archivos anteriores. Si llevas mucho rato en la misma conversación, súmalos aquí o abre un chat nuevo.</p>
+      <div class="dos">
+        <label class="campo">Memoria del chat (tokens)<input id="contexto-tokens" type="number" min="8000" max="2000000" step="8000" inputmode="numeric"></label>
+        <label class="campo">Tamaño máximo de cada parte (tokens)<input id="parte" type="number" min="2000" max="2000000" step="5000" inputmode="numeric"></label>
       </div>
+      <label class="campo">Historial previo del chat (tokens aprox.)<input id="historial" type="number" min="0" step="1000" value="0" inputmode="numeric"></label>
+      <p class="ayuda">En un chat largo, Gemini vuelve a leer todos los mensajes y archivos anteriores: súmalos aquí o abre un chat nuevo.</p>
+    </details>
+    <details class="grupo" open>
+      <summary>Formato de salida</summary>
+      <div class="seg" id="formato" role="group" aria-label="Formato de salida">
+        <button type="button" data-v="txt" class="on">.txt compacto · máximo ahorro</button>
+        <button type="button" data-v="csv">.csv puro · para analizar con código</button>
+      </div>
+      <p class="ayuda">.txt: Gemini lo lee directamente y admite notas y leyendas que ahorran muchos tokens. .csv: tabla pura, sin notas, por si Gemini la analiza ejecutando código.</p>
+    </details>
+    <details class="grupo" open>
+      <summary>Compresión de tablas</summary>
+      <label class="campo">Decimales
+        <select id="decimales">
+          <option value="exacto">Exacto (solo quita el ruido de Excel)</option>
+          <option value="6">6 decimales</option>
+          <option value="4" selected>4 decimales (recomendado)</option>
+          <option value="3">3 decimales</option>
+          <option value="2">2 decimales (dinero, porcentajes)</option>
+          <option value="1">1 decimal</option>
+          <option value="0">Sin decimales</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="leyendas" checked> Codificar textos repetidos con una leyenda</label>
+      <label class="check"><input type="checkbox" id="constantes" checked> Sacar columnas constantes a una nota</label>
+      <label class="check"><input type="checkbox" id="duplicados"> Eliminar filas duplicadas exactas</label>
+      <p class="ayuda">Los valores muy pequeños (p. ej. p-valores) nunca se redondean a 0. Elegir columnas, filtrar y ordenar: en cada tabla, en los resultados.</p>
+    </details>
+    <details class="grupo">
+      <summary>Documentos y texto</summary>
+      <label class="check"><input type="checkbox" id="ultra"> Modo ultra-compacto (sin líneas en blanco; tablas en CSV)</label>
+      <label class="check"><input type="checkbox" id="repetidas" checked> Quitar cabeceras, pies y números de página repetidos</label>
+    </details>
+  </section>
+
+  <!-- ======================= RESUMEN GLOBAL ======================= -->
+  <aside class="lateral a-lateral">
+    <section class="tarjeta global" aria-labelledby="t-glob">
+      <h2 id="t-glob" class="solo-lector">Resumen</h2>
+      <div class="medidor">
+        <svg class="aro" viewBox="0 0 200 200" aria-hidden="true">
+          <circle class="aro-pista" cx="100" cy="100" r="84"/>
+          <circle id="aro" class="aro-barra" cx="100" cy="100" r="84"/>
+        </svg>
+        <div class="medidor-centro"><b id="g-total">0</b><span>tokens tras optimizar</span><em id="g-pct">0 %</em></div>
+      </div>
+      <div id="g-estado" class="estado ok" role="status">Añade archivos o pega un texto para empezar.</div>
+      <dl class="desglose">
+        <div><dt>Antes</dt><dd id="g-antes">0</dd></div>
+        <div><dt>Después</dt><dd id="g-despues">0</dd></div>
+        <div><dt>Ahorro</dt><dd id="g-ahorro">—</dd></div>
+        <div><dt>Petición</dt><dd id="g-prompt">0</dd></div>
+        <div><dt>Historial</dt><dd id="g-hist">0</dd></div>
+        <div><dt>Memoria</dt><dd id="g-mem">—</dd></div>
+      </dl>
+      <p class="ayuda" id="g-precision">Estimación local con +10 % de margen de seguridad (Gemini no ofrece un contador local).</p>
+      <button type="button" id="b-todo" class="btn ancho" hidden>📦 Descargar todo (.zip)</button>
     </section>
 
-    <!-- Columna derecha -->
-    <aside class="col-side">
-      <div class="card gauge-card">
-        <div class="gauge-wrap">
-          <svg class="gauge" viewBox="0 0 200 200" aria-hidden="true">
-            <defs>
-              <linearGradient id="g-ok" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#4f8cff"/><stop offset="100%" stop-color="#9b72ff"/>
-              </linearGradient>
-              <linearGradient id="g-warn" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#ffb347"/><stop offset="100%" stop-color="#ff7a59"/>
-              </linearGradient>
-              <linearGradient id="g-bad" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#ff5f7e"/><stop offset="100%" stop-color="#d4145a"/>
-              </linearGradient>
-            </defs>
-            <circle class="gauge-track" cx="100" cy="100" r="84"/>
-            <circle id="gauge-bar" class="gauge-bar" cx="100" cy="100" r="84" stroke="url(#g-ok)"/>
-          </svg>
-          <div class="gauge-center">
-            <div id="total-tokens" class="total">0</div>
-            <div class="total-label">tokens totales</div>
-            <div id="total-pct" class="pct">0 %</div>
-          </div>
-        </div>
-
-        <div id="status-box" class="status status-ok">
-          Añade archivos o texto para empezar.
-        </div>
-
-        <label class="field">
-          <span>Ventana de contexto de referencia</span>
-          <select id="context-select"></select>
-        </label>
-        <label id="custom-limit-wrap" class="field" hidden>
-          <span>Límite personalizado (tokens)</span>
-          <input id="custom-limit" type="number" min="1000" step="1000" value="128000" />
-        </label>
-
-        <div class="breakdown">
-          <div><span>Archivos</span><strong id="sum-files">0</strong></div>
-          <div><span>Prompt</span><strong id="sum-prompt">0</strong></div>
-          <div><span>Historial</span><strong id="sum-history">0</strong></div>
-          <div><span>Límite</span><strong id="sum-limit">—</strong></div>
-        </div>
-        <p id="precision-note" class="muted small"></p>
-      </div>
-
-      <div class="card">
-        <div class="card-head">
-          <h2>Conteo exacto <span class="chip chip-accent">opcional</span></h2>
-        </div>
-        <p class="muted small">
-          Con una API key gratuita de <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>
-          se usa el contador oficial de Google (<code>countTokens</code>), que no consume cuota de generación.
-        </p>
-        <label class="field">
-          <span>API key de Gemini</span>
-          <input id="api-key" type="password" placeholder="AIza…" autocomplete="off" />
-        </label>
-        <label class="row-check inline">
-          <input id="remember-key" type="checkbox" /> <span>Recordar en este navegador</span>
-        </label>
-        <label class="field">
-          <span>Modelo</span>
-          <select id="model-select">
-            <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
-            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
-          </select>
-        </label>
-        <div class="btn-row">
-          <button id="btn-models" class="btn btn-ghost" type="button">Cargar modelos</button>
-          <button id="btn-exact" class="btn btn-primary" type="button">Contar exacto</button>
-        </div>
-        <p id="api-msg" class="muted small"></p>
-      </div>
-
-      <details class="card tips">
-        <summary><h2>¿Por qué Gemini tarda o no responde?</h2></summary>
-        <ul>
-          <li><strong>Notebooks con salidas:</strong> un <code>.ipynb</code> guarda los gráficos en base64 y eso multiplica los tokens. Usa la versión “sin salidas”.</li>
-          <li><strong>PDF escaneados o muy largos:</strong> cada página cuenta como imagen además del texto.</li>
-          <li><strong>Excel grandes:</strong> exporta solo las columnas/filas necesarias a CSV.</li>
-          <li><strong>Chats muy largos:</strong> todo el historial se reenvía en cada mensaje. Empieza un chat nuevo.</li>
-          <li><strong>Aunque quepa en el contexto</strong>, peticiones de cientos de miles de tokens pueden superar el tiempo máximo de respuesta. Divide la tarea en partes.</li>
-        </ul>
+    <section class="tarjeta exacto" aria-labelledby="t-exacto">
+      <h2 id="t-exacto">🎯 Recuento exacto</h2>
+      <button type="button" id="b-exacto" class="btn ancho">Medir tokens exactos con Gemini</button>
+      <p class="ayuda" id="exacto-msg">Usa el contador oficial de Google (countTokens) a través del servidor del stand: no necesitas clave y no gasta tokens de generación.</p>
+      <p class="ayuda aviso-priv">Al medir, el texto optimizado viaja al servidor del stand y a Google solo para contarlo; el servidor guarda únicamente el número.</p>
+      <details class="byok">
+        <summary>Usar mi propia clave de Google AI Studio</summary>
+        <p class="ayuda">Para textos de más de 64 KB o para contar imágenes, audio y vídeo exactos. La clave va directa de tu navegador a Google y no se envía al stand.</p>
+        <label class="campo">Clave de la API de Gemini<input id="clave" type="password" autocomplete="off" spellcheck="false" placeholder="Pega tu clave de AI Studio"></label>
+        <label class="check"><input type="checkbox" id="recordar"> Recordar en este navegador</label>
+        <label class="campo">Modelo<select id="modelo">
+          <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
+          <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+          <option value="gemini-3.6-flash">gemini-3.6-flash</option>
+        </select></label>
+        <div class="fila-botones"><button type="button" id="b-modelos" class="btn fantasma peq">Cargar mis modelos</button><button type="button" id="b-propia" class="btn peq">Contar con mi clave</button></div>
+        <p class="ayuda" id="propia-msg"></p>
       </details>
-    </aside>
-  </main>
+    </section>
 
-  <template id="file-item-tpl">
-    <li class="file-item">
-      <div class="fi-icon"></div>
-      <div class="fi-body">
-        <div class="fi-top">
-          <span class="fi-name"></span>
-          <span class="fi-tokens"></span>
-        </div>
-        <div class="fi-meta"></div>
-        <div class="fi-extra"></div>
-      </div>
-      <button class="fi-remove" type="button" aria-label="Quitar archivo">×</button>
-    </li>
-  </template>
+    <details class="tarjeta consejos">
+      <summary>¿Por qué Gemini tarda o no responde?</summary>
+      <ul>
+        <li><b>Notebooks con salidas:</b> un <code>.ipynb</code> guarda los gráficos en base64 y eso multiplica los tokens. Aquí se quitan solas.</li>
+        <li><b>PDF escaneados o muy largos:</b> cada página cuenta también como imagen. Enviar el texto extraído ahorra mucho.</li>
+        <li><b>Hojas de cálculo grandes:</b> quita columnas que no necesitas, filtra filas y usa el resumen estadístico.</li>
+        <li><b>Chats muy largos:</b> todo el historial se reenvía en cada mensaje. Empieza un chat nuevo.</li>
+        <li><b>Aunque quepa</b>, cientos de miles de tokens pueden superar el tiempo de respuesta: divide la tarea en partes.</li>
+      </ul>
+    </details>
+  </aside>
 
-  <script src="app.js"></script>
+  <!-- ======================= RESULTADOS ======================= -->
+  <section class="a-resultados" id="resultados" aria-label="Resultados por archivo"></section>
+</main>
+
+<footer class="pie">AI Flu Project · Análisis Económico con IA · Universidad de Alcalá · Herramienta educativa: los tokens locales son una estimación; el recuento exacto lo da Google.</footer>
 </body>
 </html>

@@ -1,6 +1,56 @@
 /* AI Flu Project · estilos de las experiencias «En vivo» (#futuro, #radar-tfg, #negocio), panel del stand e impresión.
    Prefijo s- para no chocar con los estilos de los 6 proyectos. */
 
+/* Cabecera y pestañas comparten una única altura de anclaje. */
+:root{--alto-cabecera:48px;--espacio-nav:calc(74px + env(safe-area-inset-bottom))}
+body{padding-bottom:0}
+header.top{height:var(--alto-cabecera);background:var(--bg);backdrop-filter:none;z-index:1020}
+header.top b{white-space:nowrap}
+header.top span{text-align:right;line-height:1.25}
+@media (max-width:480px){
+  header.top{padding:6px 12px}
+  .tabs button{padding:12px 5px;font-size:14px}
+}
+@media (max-width:620px){
+  header.top:has(#api-aviso:not([hidden])) span{display:none}
+  #api-aviso{margin-left:auto}
+}
+/* El desplazamiento y la opacidad de fade también afectarían a las pestañas ya fijadas. */
+section.view.on:has(>.tabs){animation:none}
+.tabs{top:var(--alto-cabecera);z-index:1010;padding:10px 0;background:var(--bg);border-bottom:1px solid var(--line)}
+nav.bottom{background:#090d1a;z-index:1030}
+main{padding-bottom:var(--espacio-nav)}
+footer{padding-top:0;padding-bottom:var(--espacio-nav)}
+@media (min-width:768px){
+  nav.bottom{max-width:680px;margin:0 auto}
+  nav.bottom::before{content:"";position:absolute;inset:-1px calc(50% - 50vw) 0;background:inherit;border-top:inherit;z-index:-1}
+}
+
+/* Valores y comparativas compartidos por las experiencias y los proyectos. */
+.two>*,.s-fila>*,.s-buscar input,.kpi{min-width:0}
+.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+.kpi{container-type:inline-size;overflow-wrap:anywhere}
+.kpi b{font-size:clamp(16px,13cqi,22px)}
+.kpi>span{display:block;line-height:1.4;margin-top:4px}
+.ctrl label output,.kpi b,.bars .v,.s-barra2 span:last-child,.p2-techo em,.p2-sal em,td.n{white-space:nowrap;flex-shrink:0}
+@media (min-width:900px){
+  .kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .kpis:has(>.kpi:is(:nth-child(3),:nth-child(6)):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
+  .kpis:has(>.kpi:nth-child(5):last-child){grid-template-columns:repeat(5,minmax(0,1fr))}
+  #n-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #n-kpis .kpi:last-child{grid-column:1/-1}
+  .two:has(>#salop4){grid-template-columns:minmax(0,1fr)}
+  /* Mantener el gráfico y la comparativa junto a los controles, con los KPI debajo. */
+  #v-futuro .two{grid-template-rows:auto auto 1fr auto;row-gap:0}
+  #f-fan{height:clamp(300px,38vw,400px)}
+  #v-futuro .two>div:first-child{grid-row:1/4}
+  #v-futuro .two>div:last-child{display:contents}
+  #f-kpis{grid-column:1/-1;grid-row:4}
+}
+#f-kpis b{font-size:clamp(14px,10.5cqi,22px)}
+.bars{display:grid;grid-template-columns:fit-content(32%) minmax(0,1fr) max-content;gap:8px}
+.bars .b{grid-column:1/-1;grid-template-columns:subgrid;margin:0;overflow-wrap:anywhere}
+
 /* ---------- portada: bloque En vivo ---------- */
 .s-bloque{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:22px 0 10px}
 .s-live{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:#001018;background:var(--ok);padding:4px 10px;border-radius:99px;animation:s-latido 1.6s ease-in-out infinite}
@@ -61,7 +111,7 @@ input[type=search],input[type=url],.ctrl input[type=number]{font-size:16px}
 /* ---------- gráficos ---------- */
 canvas.s-fan{height:300px;touch-action:pan-y;cursor:crosshair}
 .s-comparativa{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:10px 0;font-size:14px}
-.s-barra2{display:grid;grid-template-columns:110px 1fr auto;gap:8px;align-items:center;margin:4px 0;font-size:13px}
+.s-barra2{display:grid;grid-template-columns:6em minmax(0,1fr) auto;gap:8px;align-items:center;margin:4px 0;font-size:13px}
 .s-barra2 i{display:block;height:14px;border-radius:7px}
 
 /* ---------- agentes (comité y jurado) ---------- */

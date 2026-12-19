@@ -29,7 +29,22 @@ function chart(cv, o) {
   const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 600, H = cv.clientHeight || 260;
   cv.width = W * dpr; cv.height = H * dpr;
   const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-  const L = 48, R = 12, T = 30, B = 26, n = o.labels.length;
+  const L = 48, R = 12, B = 26, n = o.labels.length;
+  // En Flujos, reservar espacio para todas las filas de la leyenda antes de trazar el eje.
+  const legend = [...o.series, ...(o.points || [])].filter((s) => s.name);
+  const start = o.wrapLegend ? 12 : L;
+  let lx = start, ly = 15;
+  g.font = "12px system-ui"; g.textAlign = "left";
+  legend.forEach((s) => {
+    const w = g.measureText(s.name).width;
+    if (lx + w + 22 > W - R) {
+      if (!o.wrapLegend) return;
+      lx = start; ly += 18;
+    }
+    g.fillStyle = s.color; g.fillRect(lx, ly - 6, 12, 4);
+    g.fillStyle = "#dfe6ff"; g.fillText(s.name, lx + 16, ly); lx += w + 30;
+  });
+  const T = o.wrapLegend ? ly + 27 : 30;
   let vals = [];
   o.series.forEach((s) => s.data.forEach((v) => v != null && isFinite(v) && vals.push(v)));
   (o.bands || []).forEach((b) => vals.push(...b.lo, ...b.hi));
@@ -64,13 +79,6 @@ function chart(cv, o) {
     g.fillStyle = p.color; g.strokeStyle = "#000"; g.lineWidth = 1;
     p.data.forEach((v, i) => { if (v == null) return; g.beginPath(); g.arc(X(i), Y(v), 4.5, 0, 7); g.fill(); g.stroke(); });
   });
-  // leyenda
-  let lx = L; g.textAlign = "left"; g.font = "12px system-ui";
-  [...o.series.filter((s) => s.name), ...(o.points || []).filter((p) => p.name)].forEach((s) => {
-    const w = g.measureText(s.name).width;
-    if (lx + w + 22 > W - R) return;
-    g.fillStyle = s.color; g.fillRect(lx, 9, 12, 4); g.fillStyle = "#dfe6ff"; g.fillText(s.name, lx + 16, 15); lx += w + 30;
-  });
 }
 function niceStep(x) { const p = Math.pow(10, Math.floor(Math.log10(x || 1))), f = x / p; return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p; }
 
@@ -99,7 +107,7 @@ const onResize = (fn) => { let t; window.addEventListener("resize", () => { clea
    ROUTER: #inicio, #futuro, #radar-tfg, #negocio (experiencias en vivo), #p1..#p6 (anclas de los QR),
    #pN/sim (pestaña de simulación), #proyectos / #mas / #en-vivo (bloques de la portada) y #config (panel del stand)
    ===================================================================== */
-const ASSET_V = "20261219a";
+const ASSET_V = "20261219b";
 const inits = {}, simInits = {}, done = new Set();
 const VISTAS = /^(p[1-6]|futuro|radar-tfg|negocio)$/, ANCLAS = new Set(["mas", "proyectos", "en-vivo"]);
 function route() {
@@ -298,19 +306,21 @@ simInits.p1 = async () => {
 /* =====================================================================
    P2 · FINANCIACIÓN UAH
    ===================================================================== */
+const milesUAH = new Intl.NumberFormat("es-ES", { useGrouping: "always", maximumFractionDigits: 0 });
+const eurUAH = (x) => milesUAH.format(x) + "\u00a0€";
 inits.p2 = async () => {
   await load("assets/p2_uah/uah.js");
   const U = window.UAH, cap = U.presupuesto_uah_capitulos, tot = cap.reduce((a, r) => a + r.Importe_Millones_EUR, 0);
   const g = (c) => cap.find((r) => r.Codigo === c);
   const uah = U.acuerdo_financiacion_madrid_2026_2031.find((r) => r.Universidad === "UAH");
   kpis($("#k2"), [
-    [fmt(tot, 1) + " M€", "Presupuesto UAH analizado"],
-    [fmt(g("Cap_I").Porcentaje_Total, 1) + " %", "Personal (Cap. 1, factor L)"],
-    [fmt(g("Cap_VI").Importe_Millones_EUR, 2) + " M€", "Inversión real (Cap. 6, factor K)"],
-    [eur(uah.Financiacion_Base_Anual_por_Estudiante_EUR), "Financiación base por estudiante"],
+    [fmt(tot, 1) + "\u00a0M€", "Presupuesto UAH analizado"],
+    [fmt(g("Cap_I").Porcentaje_Total, 1) + "\u00a0%", "Personal (Cap. 1, factor L)"],
+    [fmt(g("Cap_VI").Importe_Millones_EUR, 2) + "\u00a0M€", "Inversión real (Cap. 6, factor K)"],
+    [eurUAH(uah.Financiacion_Base_Anual_por_Estudiante_EUR), "Financiación base por estudiante"],
   ]);
   const fin = [...U.acuerdo_financiacion_madrid_2026_2031].sort((a, b) => b.Financiacion_Base_Anual_por_Estudiante_EUR - a.Financiacion_Base_Anual_por_Estudiante_EUR);
-  bars($("#b2fin"), fin.map((r) => ({ k: r.Universidad, v: r.Financiacion_Base_Anual_por_Estudiante_EUR, lab: eur(r.Financiacion_Base_Anual_por_Estudiante_EUR), c: r.Universidad === "UAH" ? COL.acc : COL.cy })));
+  bars($("#b2fin"), fin.map((r) => ({ k: r.Universidad, v: r.Financiacion_Base_Anual_por_Estudiante_EUR, lab: eurUAH(r.Financiacion_Base_Anual_por_Estudiante_EUR), c: r.Universidad === "UAH" ? COL.acc : COL.cy })));
   bars($("#b2gap"), U.brechas_desempeno_uah_vs_uc3m.map((r) => ({ k: r.Indicador.replace(/\s*\(%\)/, ""), v: r.Brecha_Puntos, lab: fmt(r.Brecha_Puntos, 1) + " pp", c: COL.bad })));
   $("#t2esc").innerHTML = "<tr><th>Escenario</th><th>Graduación 2030</th><th>Empleo Grupo 1</th><th>Base cotización</th></tr>" +
     U.escenarios_reforma_uah.map((r) => `<tr><td>${esc(r.Escenario)}</td><td class="n">${fmt(r.Tasa_Graduacion_Tiempo_2030_Pct, 1)} %</td><td class="n">${fmt(r.Tasa_Ajuste_Grupo1_4Anios_Pct, 1)} %</td><td class="n">${eur(r.Base_Cotizacion_Esperada_EUR)}</td></tr>`).join("");
@@ -336,15 +346,15 @@ simInits.p2 = async () => {
     });
     const lab = years.map(String), pad = (k) => years.map((y) => (real.find((r) => r.Anio === y) || {})[k] ?? null);
     chart($("#c2k"), { labels: lab, series: [{ name: "Capital K", color: COL.acc, data: S.K, width: 3 }] });
-    chart($("#c2f"), { labels: lab, series: [
+    chart($("#c2f"), { labels: lab, ymin: 0, wrapLegend: true, series: [
       { name: "Inversión", color: COL.ok, data: S.I }, { name: "Depreciación", color: COL.bad, data: S.D },
       { name: "Mantenimiento", color: COL.vio, data: S.M }, { name: "Compromiso rígido", color: COL.acc, data: S.R, width: 3 }],
       points: [{ name: "Datos del informe", color: "#fff", data: pad("Compromiso_Rigido_Total_Derivado_de_K_M_EUR") }, { color: COL.bad, data: pad("Depreciacion_Estimada_M_EUR") }] });
     const cruce = years.find((y, i) => S.D[i] > S.I[i]);
     kpis($("#k2sim"), [
-      [fmt(S.K.at(-1), 0) + " M€", "Capital en 2035 (" + (S.K.at(-1) >= K0 ? "crece" : "se descapitaliza") + ")"],
-      [fmt(S.R.at(-1), 1) + " M€", "Gasto rígido anual en 2035"],
-      [fmt((100 * S.R.at(-1)) / tot, 1) + " %", "Del presupuesto actual (" + fmt(tot, 0) + " M€)"],
+      [milesUAH.format(S.K.at(-1)) + "\u00a0M€", "Capital en 2035 (" + (S.K.at(-1) >= K0 ? "crece" : "se descapitaliza") + ")"],
+      [fmt(S.R.at(-1), 1) + "\u00a0M€", "Gasto rígido anual en 2035"],
+      [fmt((100 * S.R.at(-1)) / tot, 1) + "\u00a0%", "Del presupuesto actual (" + fmt(tot, 0) + " M€)"],
       [cruce ? String(cruce) : "Nunca", "Año en que la depreciación supera a la inversión"],
     ]);
   };
@@ -356,20 +366,20 @@ simInits.p2 = async () => {
   const corte = () => {
     const m = SU.modelo({ inversion: invInforme ? null : +$("#s2inv").value, delta: +$("#s2dep").value, mantenimiento: +$("#s2man").value, relevancia: +$("#s2rel").value, exigencia: +$("#s2exi").value });
     const vals = Object.values(m.techos), max = Math.max(1, ...vals.map(Math.abs));
-    $("#p2-leontief").innerHTML = `<div class="p2-caja"><b>ΔY = min(α·ΔK, β·ΔI<sub>doc</sub>, γ·ΔD<sub>eval</sub>) = ${m.dY >= 0 ? "+" : ""}${eur(Math.round(m.dY))}/año</b>` +
+    $("#p2-leontief").innerHTML = `<div class="p2-caja"><b>ΔY = min(α·ΔK, β·ΔI<sub>doc</sub>, γ·ΔD<sub>eval</sub>) = ${m.dY >= 0 ? "+" : ""}${eurUAH(Math.round(m.dY))}/año</b>` +
       Object.entries(m.techos).map(([k, v]) => `<div class="p2-techo${k === m.limitante ? " limita" : ""}"><span>${NOMBRE[k]}${k === m.limitante ? " · <b>LIMITANTE</b>" : ""}</span>` +
-        `<i style="width:${Math.max(2, (100 * Math.max(0, v)) / max)}%"></i><em>${v >= 0 ? "+" : ""}${fmt(Math.round(v))} €</em></div>`).join("") +
+        `<i style="width:${Math.max(2, (100 * Math.max(0, v)) / max)}%"></i><em>${v >= 0 ? "+" : ""}${eurUAH(Math.round(v))}</em></div>`).join("") +
       `<p class="small">${m.limitante === "capital" ? "El capital es ahora el cuello de botella: sin aulas, laboratorios y equipos al día, la reforma docente no rinde." :
-        m.techos.capital > m.dY + 1 ? `Aunque el capital permitiría +${eur(Math.round(m.techos.capital))}, el egresado solo mejora lo que deja el factor limitante: invertir solo en ladrillo choca contra ese techo (función de Leontief, sin sustitución).` :
+        m.techos.capital > m.dY + 1 ? `Aunque el capital permitiría +${eurUAH(Math.round(m.techos.capital))}, el egresado solo mejora lo que deja el factor limitante: invertir solo en ladrillo choca contra ese techo (función de Leontief, sin sustitución).` :
           "Los tres factores están equilibrados: mejorar uno solo apenas cambia el resultado."}</p>` +
       `<p class="small mut">ΔK = ${m.dCapital >= 0 ? "+" : ""}${fmt(m.dCapital, 1)} puntos de capital útil (2031 frente a 2025) · gasto rígido en 2031: ${fmt(m.serie.at(-1).rigido, 1)} M€.</p></div>`;
     const pctUAH = (100 * m.salario) / Math.max(m.salario, SU.DATOS.salarioUC3M);
-    $("#p2-becker").innerHTML = `<div class="p2-caja"><b>Base media de cotización a 4 años ADE-UAH (aproximación salarial): ${eur(Math.round(m.salario))}</b>` +
-      `<div class="p2-sal"><span>UAH</span><i style="width:${pctUAH}%"></i><em>${eur(Math.round(m.salario))}</em></div>` +
-      `<div class="p2-sal uc3m"><span>UC3M</span><i style="width:${(100 * SU.DATOS.salarioUC3M) / Math.max(m.salario, SU.DATOS.salarioUC3M)}%"></i><em>${eur(SU.DATOS.salarioUC3M)}</em></div>` +
-      `<p class="small">${m.brecha > 0 ? `Brecha frente a la UC3M: <b>${eur(Math.round(m.brecha))}</b> (cerrada al ${fmt(Math.max(0, m.cierrePct), 0)} %).` : `La UAH supera a la UC3M en <b>${eur(Math.round(-m.brecha))}</b>.`} ` +
-      `Coste de adiestramiento extra que descuenta la empresa (C<sub>train</sub>): ${eur(SU.BRECHA)} → <b>${eur(Math.round(m.cTrainExtra))}</b>.</p>` +
-      `<p class="small mut">w₀ = VPMgL − C<sub>train</sub> (Becker, formación general). Referencias del informe: Escenario 1 = ${eur(SU.DATOS.escenario1)}, Escenario 2 = ${eur(SU.DATOS.escenario2)}.</p></div>`;
+    $("#p2-becker").innerHTML = `<div class="p2-caja"><b>Base media de cotización a 4 años ADE-UAH (aproximación salarial): ${eurUAH(Math.round(m.salario))}</b>` +
+      `<div class="p2-sal"><span>UAH</span><i style="width:${pctUAH}%"></i><em>${eurUAH(Math.round(m.salario))}</em></div>` +
+      `<div class="p2-sal uc3m"><span>UC3M</span><i style="width:${(100 * SU.DATOS.salarioUC3M) / Math.max(m.salario, SU.DATOS.salarioUC3M)}%"></i><em>${eurUAH(SU.DATOS.salarioUC3M)}</em></div>` +
+      `<p class="small">${m.brecha > 0 ? `Brecha frente a la UC3M: <b>${eurUAH(Math.round(m.brecha))}</b> (cerrada al ${fmt(Math.max(0, m.cierrePct), 0)} %).` : `La UAH supera a la UC3M en <b>${eurUAH(Math.round(-m.brecha))}</b>.`} ` +
+      `Coste de adiestramiento extra que descuenta la empresa (C<sub>train</sub>): ${eurUAH(SU.BRECHA)} → <b>${eurUAH(Math.round(m.cTrainExtra))}</b>.</p>` +
+      `<p class="small mut">w₀ = VPMgL − C<sub>train</sub> (Becker, formación general). Referencias del informe: Escenario 1 = ${eurUAH(SU.DATOS.escenario1)}, Escenario 2 = ${eurUAH(SU.DATOS.escenario2)}.</p></div>`;
     chart($("#c2util"), { labels: SU.ANIOS.map(String), series: [{ name: "Tu escenario", color: COL.acc, data: m.serie.map((x) => x.K), width: 3 },
       { name: "Plan del informe", color: COL.mut, data: m.plan.map((x) => x.K), dash: [5, 4], width: 2 }] });
   };
@@ -657,11 +667,22 @@ simInits.p4 = async () => {
       const mx = Math.max(...hist), bw = (x1 - x0) / NB;
       hist.forEach((h, b) => { const cx = (b + 0.5) / NB, o = pos.length ? owner(cx, pos) : -1, bh = (h / mx) * (yb - 120);
         g.fillStyle = o < 0 ? "#4b587c" : COLS[o]; g.globalAlpha = 0.85; g.fillRect(x0 + b * bw + 1, yb - bh, bw - 2, bh); g.globalAlpha = 1; });
-      g.fillStyle = "#9fb0d6"; g.font = "16px system-ui"; g.fillText("toca la arena para colocar un carrito", W / 2, yb + 26);
+      g.fillStyle = "#1e293b"; g.font = "600 26px system-ui"; g.fillText("toca la arena para colocar un carrito", W / 2, yb + 29);
       g.strokeStyle = "#ffffff55"; g.setLineDash([6, 6]); g.beginPath(); g.moveTo(X(0.5), 70); g.lineTo(X(0.5), yb); g.stroke(); g.setLineDash([]);
-      carts.forEach((c, i) => { const x = X(c.p); g.fillStyle = COLS[i]; g.strokeStyle = "#000"; g.lineWidth = 2;
+      // Separar solo las insignias cuando varios carritos convergen en el mismo punto.
+      const badges = pos.map((p, i) => ({ x: X(p), i })).sort((a, b) => a.x - b.x);
+      let prev = x0 - 64;
+      badges.forEach(({ x, i }, j) => {
+        const bx = Math.min(Math.max(x, prev + 64), x1 - 64 * (badges.length - j - 1));
+        prev = bx;
+        g.strokeStyle = COLS[i]; g.lineWidth = 3;
+        g.beginPath(); g.moveTo(bx, 84); g.lineTo(x, yb - 38); g.stroke();
+        g.fillStyle = "#0f172a"; g.lineWidth = 5;
+        g.beginPath(); g.arc(bx, 58, 26, 0, 2 * Math.PI); g.fill(); g.stroke();
+        g.fillStyle = "#fff"; g.font = "bold 32px system-ui"; g.fillText(String.fromCharCode(65 + i), bx, 69);
+        g.fillStyle = COLS[i]; g.strokeStyle = "#000"; g.lineWidth = 2;
         g.beginPath(); g.moveTo(x, yb - 6); g.lineTo(x - 16, yb - 38); g.lineTo(x + 16, yb - 38); g.closePath(); g.fill(); g.stroke();
-        g.font = "bold 22px system-ui"; g.fillText(String.fromCharCode(65 + i), x, yb - 46); });
+      });
     } else {
       const cx = W / 2, cy = H / 2 + 10, R = Math.min(W, H) * 0.36, A = (v) => v * 2 * Math.PI - Math.PI / 2;
       g.strokeStyle = "#e9c46a"; g.lineWidth = 26; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.stroke();
@@ -670,10 +691,14 @@ simInits.p4 = async () => {
       carts.forEach((c, i) => { const a = A(c.p), x = cx + R * Math.cos(a), y = cy + R * Math.sin(a);
         g.fillStyle = COLS[i]; g.strokeStyle = "#000"; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 17, 0, 7); g.fill(); g.stroke();
         g.fillStyle = "#fff"; g.font = "bold 22px system-ui"; g.fillText(String.fromCharCode(65 + i), cx + (R + 40) * Math.cos(a), cy + (R + 40) * Math.sin(a) + 8); });
-      g.fillStyle = "#9fb0d6"; g.font = "16px system-ui"; g.fillText("toca el paseo circular", cx, cy + 6);
+      g.fillStyle = "#e2e8f0"; g.font = "600 25px system-ui"; g.fillText("toca el paseo circular", cx, cy + 8);
     }
     const s = shares(pos);
-    $("#sh4").innerHTML = carts.map((c, i) => `<div style="width:${(100 * s[i]) / NC}%;background:${COLS[i]}">${String.fromCharCode(65 + i)} ${Math.round((100 * s[i]) / NC)}%</div>`).join("");
+    $("#sh4").innerHTML = carts.map((c, i) => {
+      const pct = (100 * s[i]) / NC;
+      const label = pct < 11 ? "" : `${String.fromCharCode(65 + i)} ${Math.round(pct)}%`;
+      return `<div style="width:${pct}%;background:${COLS[i]}">${label}</div>`;
+    }).join("");
     $("#st4").innerHTML = carts.length < 2 ? "Añade al menos <b>2 carritos</b> tocando el dibujo." :
       `Paso ${steps} · ${stable ? "<b style='color:#3ddc97'>Equilibrio: ningún carrito gana moviéndose</b>" : "los carritos buscan más clientes…"}` +
       (mode === "h" && carts.length === 2 ? " · Óptimo social: ¼ y ¾" : "") +

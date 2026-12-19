@@ -29,7 +29,7 @@ function chart(cv, o) {
   const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 600, H = cv.clientHeight || 260;
   cv.width = W * dpr; cv.height = H * dpr;
   const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-  const L = 48, R = 12, B = 26, n = o.labels.length;
+  const L = 48, R = o.right ?? 12, B = 26, n = o.labels.length;
   // En Flujos, reservar espacio para todas las filas de la leyenda antes de trazar el eje.
   const legend = [...o.series, ...(o.points || [])].filter((s) => s.name);
   const start = o.wrapLegend ? 12 : L;
@@ -60,7 +60,7 @@ function chart(cv, o) {
     g.textAlign = "right"; g.fillText((o.yfmt || ((x) => fmt(x, step < 1 ? 1 : 0)))(v), L - 6, Y(v) + 4);
   }
   if (o.zero && lo < 0 && hi > 0) { g.strokeStyle = "#5b6a90"; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(W - R, Y(0)); g.stroke(); g.setLineDash([]); }
-  const every = Math.ceil(n / Math.max(2, Math.floor((W - L) / 48)));
+  const every = o.xStep || Math.ceil(n / Math.max(2, Math.floor((W - L) / 48)));
   g.textAlign = "center"; g.fillStyle = COL.mut;
   o.labels.forEach((lb, i) => { if (i % every === 0 || i === n - 1) g.fillText(lb, X(i), H - 8); });
   (o.bands || []).forEach((b) => {
@@ -107,7 +107,7 @@ const onResize = (fn) => { let t; window.addEventListener("resize", () => { clea
    ROUTER: #inicio, #futuro, #radar-tfg, #negocio (experiencias en vivo), #p1..#p6 (anclas de los QR),
    #pN/sim (pestaña de simulación), #proyectos / #mas / #en-vivo (bloques de la portada) y #config (panel del stand)
    ===================================================================== */
-const ASSET_V = "20261219b";
+const ASSET_V = "20261219c";
 const inits = {}, simInits = {}, done = new Set();
 const VISTAS = /^(p[1-6]|futuro|radar-tfg|negocio)$/, ANCLAS = new Set(["mas", "proyectos", "en-vivo"]);
 function route() {
@@ -235,7 +235,7 @@ simInits.p1 = async () => {
     const { N, every, qs, f } = simular(C, p.mu, p.sig, p.lam);
     const q = (pp) => qs.map((s) => quant(s, pp));
     const sin = efecto ? simular(C, base.mu, base.sig, base.lam) : null;
-    chart($("#c1mc"), { labels: qs.map((_, i) => "d" + i * every), yfmt: (v) => fmt(v / 1000) + "k",
+    chart($("#c1mc"), { xStep: 7, right: 18, labels: qs.map((_, i) => "d" + i * every), yfmt: (v) => fmt(v / 1000) + "k",
       bands: [{ lo: q(0.05), hi: q(0.95), color: "rgba(56,225,255,.16)" }, { lo: q(0.25), hi: q(0.75), color: "rgba(56,225,255,.30)" }],
       series: [{ name: efecto ? "Mediana tras el titular" : "Mediana P50", color: COL.acc, data: q(0.5), width: 3 },
         ...(sin ? [{ name: "Mediana sin titular", color: COL.vio, data: sin.qs.map((s) => quant(s, 0.5)), width: 2, dash: [4, 3] }] : []),
@@ -260,8 +260,12 @@ simInits.p1 = async () => {
   $("#p1-ejemplos").innerHTML = M.EJEMPLOS.map((e) => `<button type="button" class="s-chip" data-ej="${e.id}" title="${esc(e.fuente)}">${esc(e.etiqueta)}</button>`).join("");
   let ronda = 0;
   // Nueva ronda: una respuesta de la IA que llegue tarde ya no corresponde a lo que hay en pantalla y se descarta
-  const nuevaRonda = () => { ronda++; $("#p1-analizar").disabled = false; };
-  $("#p1-ejemplos").onclick = (e) => { const b = e.target.closest("[data-ej]"); if (!b) return; const ej = M.EJEMPLOS.find((x) => x.id === b.dataset.ej); nuevaRonda(); texto.value = ej.texto; texto.dataset.fuente = ej.fuente; contar(); };
+  const nuevaRonda = (recalcular = false) => {
+    ronda++; $("#p1-analizar").disabled = false;
+    caja.innerHTML = "";
+    if (efecto || recalcular) { efecto = null; run(); }
+  };
+  $("#p1-ejemplos").onclick = (e) => { const b = e.target.closest("[data-ej]"); if (!b) return; const ej = M.EJEMPLOS.find((x) => x.id === b.dataset.ej); nuevaRonda(true); texto.value = ej.texto; texto.dataset.fuente = ej.fuente; contar(); };
   const contar = () => { $("#p1-cuenta").textContent = `${texto.value.length}/600`; };
   texto.addEventListener("input", () => { nuevaRonda(); delete texto.dataset.fuente; contar(); });
   function pintarAplicado() {
@@ -283,11 +287,13 @@ simInits.p1 = async () => {
       `<p class="small" id="p1-aplicado"></p><div class="row"><button type="button" class="btn alt" id="p1-quitar">Quitar el efecto del titular</button></div>` +
       `<p class="s-origen">${origen}${fuenteEj ? ` · Texto: ${esc(fuenteEj)}` : ""}</p></div>`;
     efecto = { s };
-    $("#p1-quitar").onclick = () => { nuevaRonda(); efecto = null; caja.innerHTML = ""; run(); };
+    $("#p1-quitar").onclick = () => { nuevaRonda(); };
     run();
   }
   $("#p1-analizar").onclick = async () => {
-    const t = texto.value.trim(), yo = ++ronda, fuenteEj = texto.dataset.fuente || "";
+    const t = texto.value.trim(), fuenteEj = texto.dataset.fuente || "";
+    nuevaRonda(t.length < 10);
+    const yo = ronda;
     if (t.length < 10) { caja.innerHTML = `<p class="note">Escribe o pega al menos 10 caracteres (o elige un ejemplo real).</p>`; return; }
     const btn = $("#p1-analizar");
     btn.disabled = true;
@@ -306,8 +312,8 @@ simInits.p1 = async () => {
 /* =====================================================================
    P2 · FINANCIACIÓN UAH
    ===================================================================== */
-const milesUAH = new Intl.NumberFormat("es-ES", { useGrouping: "always", maximumFractionDigits: 0 });
-const eurUAH = (x) => milesUAH.format(x) + "\u00a0€";
+const miles = new Intl.NumberFormat("es-ES", { useGrouping: "always", maximumFractionDigits: 0 });
+const eurUAH = (x) => miles.format(x) + "\u00a0€";
 inits.p2 = async () => {
   await load("assets/p2_uah/uah.js");
   const U = window.UAH, cap = U.presupuesto_uah_capitulos, tot = cap.reduce((a, r) => a + r.Importe_Millones_EUR, 0);
@@ -335,13 +341,14 @@ inits.p2 = async () => {
 simInits.p2 = async () => {
   await load("assets/p2_uah/uah.js");
   const U = window.UAH, real = U.dinamica_capital_depreciacion_uah, tot = U.presupuesto_uah_capitulos.reduce((a, r) => a + r.Importe_Millones_EUR, 0);
-  const I0 = real[0].Inversion_Cap_VI_M_EUR, D0 = real[0].Depreciacion_Estimada_M_EUR, K0 = D0 / 0.085; // capital de partida implícito (2025)
+  await load(`assets/js/proyectos/uah_sim.js?v=${ASSET_V}`);
+  const SU = window.SIM_UAH, K0 = SU.K0;
   const years = []; for (let y = 2026; y <= 2035; y++) years.push(y);
-  const run = () => {
-    const inv = +$("#s2inv").value, d = $("#s2dep").value / 100, m = $("#s2man").value / 100;
+  const run = (serie) => {
+    const d = $("#s2dep").value / 100, m = $("#s2man").value / 100;
     let K = K0, acum = 0; const S = { K: [], D: [], I: [], M: [], R: [] };
     years.forEach((y, i) => {
-      const I = i === 0 ? I0 : inv, D = d * K; acum += I; K = K + I - D;
+      const I = (serie[i] || serie.at(-1)).I, D = d * K; acum += I; K = K + I - D;
       S.K.push(K); S.D.push(D); S.I.push(I); S.M.push(m * acum); S.R.push(D + m * acum);
     });
     const lab = years.map(String), pad = (k) => years.map((y) => (real.find((r) => r.Anio === y) || {})[k] ?? null);
@@ -352,19 +359,19 @@ simInits.p2 = async () => {
       points: [{ name: "Datos del informe", color: "#fff", data: pad("Compromiso_Rigido_Total_Derivado_de_K_M_EUR") }, { color: COL.bad, data: pad("Depreciacion_Estimada_M_EUR") }] });
     const cruce = years.find((y, i) => S.D[i] > S.I[i]);
     kpis($("#k2sim"), [
-      [milesUAH.format(S.K.at(-1)) + "\u00a0M€", "Capital en 2035 (" + (S.K.at(-1) >= K0 ? "crece" : "se descapitaliza") + ")"],
+      [miles.format(S.K.at(-1)) + "\u00a0M€", "Capital en 2035 (" + (S.K.at(-1) >= K0 ? "crece" : "se descapitaliza") + ")"],
       [fmt(S.R.at(-1), 1) + "\u00a0M€", "Gasto rígido anual en 2035"],
-      [fmt((100 * S.R.at(-1)) / tot, 1) + "\u00a0%", "Del presupuesto actual (" + fmt(tot, 0) + " M€)"],
+      [fmt((100 * S.R.at(-1)) / tot, 1) + "\u00a0%", "Del presupuesto actual (" + fmt(tot, 0) + "\u00a0M€)"],
       [cruce ? String(cruce) : "Nunca", "Año en que la depreciación supera a la inversión"],
     ]);
   };
   /* ---------- Leontief (cuello de botella) + Becker (brecha salarial) con el capital útil 2026–2031 */
-  await load(`assets/js/proyectos/uah_sim.js?v=${ASSET_V}`);
-  const SU = window.SIM_UAH, NOMBRE = { capital: "Capital (ladrillo y equipos)", curricular: "Relevancia curricular", evaluacion: "Exigencia evaluadora" };
+  const NOMBRE = { capital: "Capital (ladrillo y equipos)", curricular: "Relevancia curricular", evaluacion: "Exigencia evaluadora" };
   // invInforme: la inversión sigue la senda EXACTA del informe (inversion: null) hasta que alguien mueve su deslizador
   let invInforme = true, aplicando = false;
-  const corte = () => {
+  const todo = () => {
     const m = SU.modelo({ inversion: invInforme ? null : +$("#s2inv").value, delta: +$("#s2dep").value, mantenimiento: +$("#s2man").value, relevancia: +$("#s2rel").value, exigencia: +$("#s2exi").value });
+    run(m.serie);
     const vals = Object.values(m.techos), max = Math.max(1, ...vals.map(Math.abs));
     $("#p2-leontief").innerHTML = `<div class="p2-caja"><b>ΔY = min(α·ΔK, β·ΔI<sub>doc</sub>, γ·ΔD<sub>eval</sub>) = ${m.dY >= 0 ? "+" : ""}${eurUAH(Math.round(m.dY))}/año</b>` +
       Object.entries(m.techos).map(([k, v]) => `<div class="p2-techo${k === m.limitante ? " limita" : ""}"><span>${NOMBRE[k]}${k === m.limitante ? " · <b>LIMITANTE</b>" : ""}</span>` +
@@ -377,13 +384,12 @@ simInits.p2 = async () => {
     $("#p2-becker").innerHTML = `<div class="p2-caja"><b>Base media de cotización a 4 años ADE-UAH (aproximación salarial): ${eurUAH(Math.round(m.salario))}</b>` +
       `<div class="p2-sal"><span>UAH</span><i style="width:${pctUAH}%"></i><em>${eurUAH(Math.round(m.salario))}</em></div>` +
       `<div class="p2-sal uc3m"><span>UC3M</span><i style="width:${(100 * SU.DATOS.salarioUC3M) / Math.max(m.salario, SU.DATOS.salarioUC3M)}%"></i><em>${eurUAH(SU.DATOS.salarioUC3M)}</em></div>` +
-      `<p class="small">${m.brecha > 0 ? `Brecha frente a la UC3M: <b>${eurUAH(Math.round(m.brecha))}</b> (cerrada al ${fmt(Math.max(0, m.cierrePct), 0)} %).` : `La UAH supera a la UC3M en <b>${eurUAH(Math.round(-m.brecha))}</b>.`} ` +
+      `<p class="small">${m.brecha > 0 ? `Brecha frente a la UC3M: <b>${eurUAH(Math.round(m.brecha))}</b> (cerrada al ${fmt(Math.max(0, m.cierrePct), 0)} %).` : "La UAH iguala a la UC3M (brecha cerrada al 100 %)."} ` +
       `Coste de adiestramiento extra que descuenta la empresa (C<sub>train</sub>): ${eurUAH(SU.BRECHA)} → <b>${eurUAH(Math.round(m.cTrainExtra))}</b>.</p>` +
       `<p class="small mut">w₀ = VPMgL − C<sub>train</sub> (Becker, formación general). Referencias del informe: Escenario 1 = ${eurUAH(SU.DATOS.escenario1)}, Escenario 2 = ${eurUAH(SU.DATOS.escenario2)}.</p></div>`;
     chart($("#c2util"), { labels: SU.ANIOS.map(String), series: [{ name: "Tu escenario", color: COL.acc, data: m.serie.map((x) => x.K), width: 3 },
       { name: "Plan del informe", color: COL.mut, data: m.plan.map((x) => x.K), dash: [5, 4], width: 2 }] });
   };
-  const todo = () => { run(); corte(); };
   const limpiarEscenario = () => { $$("#p2-escenarios button").forEach((x) => x.classList.remove("on")); $("#p2-escenario-ayuda").textContent = ""; };
   // antes que sliders(): el estado se actualiza antes de recalcular
   ["s2inv", "s2dep", "s2man", "s2rel", "s2exi"].forEach((id) => $("#" + id).addEventListener("input", () => {
@@ -398,7 +404,7 @@ simInits.p2 = async () => {
       pares.forEach(([id, v]) => { $("#" + id).value = v; $("#" + id).dispatchEvent(new Event("input")); });
     } finally { aplicando = false; }
   };
-  sliders([["s2inv", "o2inv", (v) => fmt(v) + " M€"], ["s2dep", "o2dep", (v) => fmt(v, 1) + " %"], ["s2man", "o2man", (v) => fmt(v, 1) + " %"],
+  sliders([["s2inv", "o2inv", (v) => invInforme ? "Plan del informe (31→35 M€)" : fmt(v) + " M€"], ["s2dep", "o2dep", (v) => fmt(v, 1) + " %"], ["s2man", "o2man", (v) => fmt(v, 1) + " %"],
     ["s2rel", "o2rel", (v) => v + " % de créditos"], ["s2exi", "o2exi", (v) => String(v)]], todo);
   $("#p2-escenarios").innerHTML = Object.entries(SU.ESCENARIOS).map(([k, e]) => `<button type="button" class="s-chip" data-esc="${k}" title="${esc(e.ayuda)}">${esc(e.etiqueta)}</button>`).join("");
   $("#p2-escenarios").onclick = (ev) => {
@@ -416,6 +422,7 @@ simInits.p2 = async () => {
 /* =====================================================================
    P3 · VIVIENDA ESPACIAL
    ===================================================================== */
+const eurM2 = (x) => miles.format(x) + "\u00a0€/m²";
 const MAGMA = ["#000004", "#1d1147", "#51127c", "#822681", "#b63679", "#e65164", "#fb8861", "#fec287", "#fcfdbf"];
 function ramp(t) { t = Math.max(0, Math.min(1, t)) * (MAGMA.length - 1); const i = Math.floor(t), f = t - i, a = MAGMA[i], b = MAGMA[Math.min(i + 1, MAGMA.length - 1)];
   const h = (s, k) => parseInt(s.slice(1 + 2 * k, 3 + 2 * k), 16); return `rgb(${[0, 1, 2].map((k) => Math.round(h(a, k) + (h(b, k) - h(a, k)) * f)).join(",")})`; }
@@ -425,15 +432,15 @@ inits.p3 = async () => {
   await Promise.all([load("assets/p3_vivienda/distritos.js"), load("assets/p3_vivienda/viviendas.js")]);
   const V = window.VIV, DI = window.DIST;
   kpis($("#k3"), [
-    [fmt(V.n), "Viviendas reales georreferenciadas"],
+    [miles.format(V.n), "Viviendas reales georreferenciadas"],
     ["21", "Distritos oficiales (GeoJSON)"],
     ["I = " + fmt(+V.moran[0], 3), "Moran: el precio se agrupa en el espacio (p = " + V.moran[1] + ")"],
-    [eur(V.curva.y[0]) + "/m²", "Precio medio a 0-2 km de Sol"],
+    [eurM2(V.curva.y[0]), "Precio medio a 0-2 km de Sol"],
   ]);
-  bars($("#b3curva"), V.curva.x.map((x, i) => ({ k: x, v: V.curva.y[i], lab: eur(V.curva.y[i]) + "/m²", c: COL.acc })));
+  bars($("#b3curva"), V.curva.x.map((x, i) => ({ k: x, v: V.curva.y[i], lab: eurM2(V.curva.y[i]), c: COL.acc })));
   const rows = DI.nombres.map((n, i) => ({ n, r: DI.renta[i][0], p: DI.renta[i][1] })).filter((x) => x.p).sort((a, b) => b.p - a.p);
   $("#t3dist").innerHTML = "<tr><th>Distrito</th><th>€/m² Ayto.</th><th>Renta hogar INE</th></tr>" +
-    [...rows.slice(0, 5), null, ...rows.slice(-5)].map((x) => (x ? `<tr><td>${esc(x.n)}</td><td class="n">${eur(x.p)}</td><td class="n">${eur(x.r)}</td></tr>` : `<tr><td colspan="3" class="mut">…</td></tr>`)).join("");
+    [...rows.slice(0, 5), null, ...rows.slice(-5)].map((x) => (x ? `<tr><td>${esc(x.n)}</td><td class="n">${miles.format(x.p)}\u00a0€</td><td class="n">${eur(x.r)}</td></tr>` : `<tr><td colspan="3" class="mut">…</td></tr>`)).join("");
 };
 simInits.p3 = async () => {
   await Promise.all([load("assets/p3_vivienda/distritos.js"), load("assets/p3_vivienda/viviendas.js")]);
@@ -450,8 +457,16 @@ simInits.p3 = async () => {
     const box = $("#d3");
     if (!box.hidden) { box.hidden = true; box.textContent = ""; $("#p3iaModo").textContent = modoIA() + ` Has cambiado ${motivo}: vuelve a pedir el dictamen.`; }
   }
+  const minM2 = $("#s3min"), maxM2 = $("#s3max");
+  // El último deslizador movido manda. Ajustar el otro antes de filtrar.
+  [minM2, maxM2].forEach((s) => s.addEventListener("input", () => {
+    if (+minM2.value <= +maxM2.value) return;
+    const otro = s === minM2 ? maxM2 : minM2;
+    otro.value = s.value;
+    $(otro === minM2 ? "#o3min" : "#o3max").textContent = otro.value + " m²";
+  }));
   function filtrar() {
-    const d = +sel.value, pre = +$("#s3pre").value, a = +$("#s3min").value, b = Math.max(a, +$("#s3max").value);
+    const d = +sel.value, pre = +$("#s3pre").value, a = +minM2.value, b = +maxM2.value;
     return { d, pre, a, b, m: F.filter((f) => f[5] <= pre && f[3] >= a && f[3] <= b && (d < 0 || f[0] === d)) };
   }
   function run() {
@@ -463,22 +478,22 @@ simInits.p3 = async () => {
     const med = by.map((v) => (v.length ? median(v) : null)), ok = med.filter((x) => x != null);
     const lo = ok.length ? Math.min(...ok) : 0, hi = ok.length ? Math.max(...ok) : 1;
     $$("#mapWrap path").forEach((p, i) => { p.style.fill = med[i] == null ? "#2a3150" : ramp((med[i] - lo) / (hi - lo || 1)); p.classList.toggle("sel", i === d); });
-    $("#l3lo").textContent = ok.length ? eur(lo) + "/m²" : ""; $("#l3hi").textContent = ok.length ? eur(hi) + "/m²" : "";
+    $("#l3lo").textContent = ok.length ? eurM2(lo) : ""; $("#l3hi").textContent = ok.length ? eurM2(hi) : "";
     const sample = m.length > 1200 ? m.filter((_, i) => i % Math.ceil(m.length / 1200) === 0) : m;
     $("#g3dots").innerHTML = sample.map((f) => `<circle cx="${f[1]}" cy="${f[2]}" r="3.2" fill="#38e1ff" fill-opacity=".75"/>`).join("");
     const precios = m.map((f) => f[5]), pm2 = m.map((f) => f[5] / f[3]);
     const rentaZona = d >= 0 && DI.renta[d][0] ? DI.renta[d][0] : rentaMedia, tu = +$("#s3ren").value;
     const mp = median(precios), esf = m.length ? (100 * cuota(0.8 * mp)) / (tu / 12) : NaN;
     kpis($("#k3sim"), [
-      [fmt(m.length), "Viviendas que encajan (de " + fmt(F.length) + ")"],
+      [miles.format(m.length), "Viviendas que encajan (de " + miles.format(F.length) + ")"],
       [m.length ? eur(mp) : "—", "Precio mediano"],
-      [m.length ? eur(median(pm2)) + "/m²" : "—", "€/m² mediano"],
+      [m.length ? eurM2(median(pm2)) : "—", "€/m² mediano"],
       [m.length ? fmt(mp / tu, 1) + " años" : "—", "Años de tu renta íntegra"],
       [m.length ? `<span class="pill ${esf <= 35 ? "ok" : esf <= 45 ? "mid" : "bad"}">${fmt(esf, 0)} %</span>` : "—", "Esfuerzo hipotecario (umbral BdE 35 %)"],
     ]);
     const top = [...m].sort((x, y) => x[5] / x[3] - y[5] / y[3]).slice(0, 8);
     $("#t3top").innerHTML = top.length ? "<tr><th>Distrito</th><th>m²</th><th>Hab.</th><th>Precio</th><th>€/m²</th><th>Metro</th></tr>" +
-      top.map((f) => `<tr><td>${esc(DI.nombres[f[0]])}</td><td class="n">${f[3]}</td><td class="n">${f[4]}</td><td class="n">${eur(f[5])}</td><td class="n">${fmt(f[5] / f[3])}</td><td class="n">${fmt(f[6] * 1000)} m</td></tr>`).join("")
+      top.map((f) => `<tr><td>${esc(DI.nombres[f[0]])}</td><td class="n">${f[3]}</td><td class="n">${f[4]}</td><td class="n">${eur(f[5])}</td><td class="n">${miles.format(f[5] / f[3])}</td><td class="n">${miles.format(f[6] * 1000)}\u00a0m</td></tr>`).join("")
       : `<tr><td class="mut">Ninguna vivienda cumple los filtros. Sube el presupuesto o baja los m².</td></tr>`;
     // distritos más asequibles con oferta para el dictamen
     const rank = med.map((v, i) => [v, i, by[i].length]).filter((x) => x[0] != null).sort((x, y) => x[0] - y[0]);
@@ -564,12 +579,12 @@ simInits.p3 = async () => {
     }
     const t = H.tasar(modelo, v), clase = t.veredicto === "Sobrevalorado" ? "bad" : t.veredicto === "Infravalorado" ? "ok" : "mid", nombre = DI.nombres[v.d];
     tasacion = H.cuerpoTasacion(nombre, v, t, modelo);
-    $("#t3res").innerHTML = `<div class="kpis"><div class="kpi"><b>${eur(Math.round(t.justo / 1000) * 1000)}</b><span>Precio justo estimado (${eur(Math.round(t.intervalo[0] / 1000) * 1000)}–${eur(Math.round(t.intervalo[1] / 1000) * 1000)})</span></div>` +
+    $("#t3res").innerHTML = `<div class="kpis"><div class="kpi"><b>${eur(Math.round(t.justo / 1000) * 1000)}</b><span>Precio justo estimado (${miles.format(Math.ceil(t.intervalo[0]))}\u00a0€–${miles.format(Math.floor(t.intervalo[1]))}\u00a0€)</span></div>` +
       `<div class="kpi"><b>${t.desviacionPct >= 0 ? "+" : ""}${fmt(t.desviacionPct, 1)} %</b><span>Precio pedido frente al justo</span></div>` +
-      `<div class="kpi"><b><span class="pill ${clase}">${t.veredicto}</span></b><span>z = ${fmt(t.z, 2)} (umbral ±1)</span></div>` +
-      `<div class="kpi"><b>${fmt(t.eurm2)} €/m²</b><span>Mediana del distrito: ${t.eurm2Mediano ? fmt(t.eurm2Mediano) : "—"} €/m²</span></div></div>` +
-      (t.percentil === null ? "" : `<div class="p3-pos"><span>Más barato</span><div><i style="left:${t.percentil}%"></i></div><span>Más caro</span></div><p class="small">Por €/m², esta vivienda está por encima del <b>${fmt(t.percentil, 0)} %</b> de las ${fmt(t.ofertas)} ofertas reales de ${esc(nombre)}.</p>`) +
-      `<p class="small mut">Modelo hedónico MCO con ${fmt(modelo.n)} viviendas y ${modelo.k} parámetros: R² = ${fmt(modelo.r2, 3)}, σ = ${fmt(modelo.sigma, 3)} en logaritmos; corrección de Duan ×${fmt(modelo.duan, 3)}.</p>`;
+      `<div class="kpi"><b><span class="pill ${clase}">${t.veredicto}</span></b><span>z = ${fmt(tasacion.z, 2)} (umbral ±1)</span></div>` +
+      `<div class="kpi"><b>${eurM2(t.eurm2)}</b><span>Mediana del distrito: ${t.eurm2Mediano ? eurM2(t.eurm2Mediano) : "—"}</span></div></div>` +
+      (t.percentil === null ? "" : `<div class="p3-pos"><span>Más barato</span><div><i style="left:clamp(3%, ${t.percentil}%, 97%)"></i></div><span>Más caro</span></div><p class="small">Por €/m², esta vivienda está por encima del <b>${fmt(t.percentil, 0)} %</b> de las ${miles.format(t.ofertas)} ofertas reales de ${esc(nombre)}.</p>`) +
+      `<p class="small mut">Modelo hedónico MCO con ${miles.format(modelo.n)} viviendas y ${modelo.k} parámetros: R² = ${fmt(modelo.r2, 3)}, σ = ${fmt(modelo.sigma, 3)} en logaritmos; corrección de Duan ×${fmt(modelo.duan, 3)}.</p>`;
   }
   // cualquier cambio del tasador deja obsoleto el dictamen que se ve (y el que esté en camino)
   tsel.addEventListener("change", () => { invalidarDictamen("la vivienda que tasas"); rellenarTipica(); });
@@ -589,18 +604,18 @@ function dictamenLocal(s) {
   if (s.tasacion) {
     const t = s.tasacion, txt = { Sobrevalorado: "CARO ❌", Infravalorado: "BARATO ✅", "En precio": "EN PRECIO ⚖️" }[t.veredicto];
     return `📋 Dictamen local de la tasación (sin IA externa)\n\nVeredicto: ${txt}\n\n` +
-      `• Vivienda en ${t.distrito}: ${fmt(t.m2)} m², ${t.habitaciones} habitaciones, a ${fmt(t.metro_km, 2)} km del metro y construida en ${t.anio}.\n` +
+      `• Vivienda en ${t.distrito}: ${miles.format(t.m2)} m², ${t.habitaciones} habitaciones, a ${fmt(t.metro_km, 2)} km del metro y construida en ${t.anio}.\n` +
       `• Precio pedido ${eur(t.precio_pedido)} frente a un precio justo de ${eur(t.precio_justo)} según el modelo hedónico (${t.desviacion_pct >= 0 ? "+" : ""}${fmt(t.desviacion_pct, 1)} %).\n` +
       `• Residuo estandarizado z = ${fmt(t.z, 2)}: ${Math.abs(t.z) <= 1 ? "dentro de ±1, la variación normal del mercado" : t.z > 1 ? "más de una desviación típica por encima: hay margen para negociar" : "más de una desviación típica por debajo: posible oportunidad (revisa estado, planta y cargas)"}.\n` +
       `• Por €/m² está por encima del ${fmt(t.percentil_distrito, 0)} % de las ofertas reales del distrito. El modelo explica el ${fmt(t.r2 * 100, 0)} % de la variación de precios (R²).\n\n` +
       `Recuerda: el modelo no ve el estado de la vivienda, la planta, la luz ni las reformas.`;
   }
-  const alt = s.mas_asequibles.map((x) => `${x.distrito} (${fmt(x.eur_m2)} €/m², ${x.ofertas} ofertas)`).join(", ");
+  const alt = s.mas_asequibles.map((x) => `${x.distrito} (${eurM2(x.eur_m2)}, ${miles.format(x.ofertas)} ofertas)`).join(", ");
   if (!s.n) return `📋 Dictamen local\n\nCon ${eur(s.presupuesto)} y entre ${s.m2[0]} y ${s.m2[1]} m² no hay ninguna vivienda en ${s.distrito}. ` +
     `Prueba a subir el presupuesto o a reducir la superficie mínima. El mercado de Madrid tiene un fuerte gradiente centro-periferia: alejarse de Sol abarata el m² de forma notable.`;
   const v = s.esfuerzo_hipotecario_pct <= 35 ? "ASEQUIBLE ✅" : s.esfuerzo_hipotecario_pct <= 45 ? "EXIGENTE ⚠️" : "NO ASEQUIBLE ❌";
   return `📋 Dictamen local (sin IA externa)\n\nVeredicto: ${v}\n\n` +
-    `• Encajan ${fmt(s.n)} viviendas en ${s.distrito}, con un precio mediano de ${eur(s.precio_mediano)} (${fmt(s.eur_m2_mediano)} €/m²).\n` +
+    `• Encajan ${miles.format(s.n)} viviendas en ${s.distrito}, con un precio mediano de ${eur(s.precio_mediano)} (${eurM2(s.eur_m2_mediano)}).\n` +
     `• Con una renta de ${eur(s.renta_hogar)} al año, la vivienda mediana equivale a ${fmt(s.anios_renta, 1)} años de renta íntegra.\n` +
     `• Una hipoteca del 80 % a 30 años al 3 % supone un esfuerzo del ${s.esfuerzo_hipotecario_pct} % de tu renta mensual (el Banco de España recomienda no pasar del 35 %).\n` +
     (alt ? `• Distritos más asequibles con oferta que encaja: ${alt}.\n` : "") +
@@ -617,8 +632,8 @@ simInits.p4 = async () => {
   const opciones = () => ({ circular: mode === "s", v: +$("#s4v").value, p: PRECIO, t: +$("#s4t").value, calidades: [+$("#s4q").value] });
   const cv = $("#abmCanvas"), g = cv.getContext("2d"), W = cv.width, H = cv.height;
   const COLS = ["#ff6b35", "#2ea3f2", "#ffd23f", "#3ddc97", "#c77dff", "#ff4d8d", "#9ef01a", "#f8f9fa"];
-  const NC = 600, DELTA = 0.01, MIN_GAIN = 1;
-  let mode = "h", dist = "u", carts = [], cons = [], steps = 0, timer = null, stable = false, hist = [];
+  const NC = 600, DELTA = 0.01, MIN_GAIN = 1, MAX_STEPS = 250;
+  let mode = "h", dist = "u", carts = [], cons = [], steps = 0, timer = null, stable = false;
   const rnd = mulberry32(7);
   function sample() {
     cons = [];
@@ -630,14 +645,12 @@ simInits.p4 = async () => {
       cons.push(x);
     }
   }
-  const dst = (a, b) => (mode === "h" ? Math.abs(a - b) : Math.min(Math.abs(a - b), 1 - Math.abs(a - b)));
   const wrap = (x) => (mode === "h" ? Math.min(1, Math.max(0, x)) : (x + 1) % 1);
   // Con precio de reserva y calidad (abm_sim.js): −1 = el bañista no compra (camina demasiado para lo que vale el helado)
-  function owner(x, pos) { return A.eleccion(x, pos, opciones()); }
   // empate exacto (dos carritos en el mismo sitio): el bañista se reparte a partes iguales
-  function shares(pos) { const s = pos.map(() => 0); cons.forEach((x) => { const l = A.empatados(x, pos, opciones()); l.forEach((o) => { s[o] += 1 / l.length; }); }); return s; }
+  function shares(pos) { const s = pos.map(() => 0), o = opciones(); cons.forEach((x) => { const l = A.empatados(x, pos, o); l.forEach((i) => { s[i] += 1 / l.length; }); }); return s; }
   function step() {
-    if (carts.length < 2) return false;
+    if (carts.length < 2 || steps >= MAX_STEPS) return false;
     let moved = false;
     carts.forEach((c, i) => {
       const pos = carts.map((k) => k.p);
@@ -649,24 +662,31 @@ simInits.p4 = async () => {
         if (s >= base + MIN_GAIN && s > bs) { bs = s; best = wrap(c.p + Math.sign(dlt) * DELTA); } });
       if (best !== c.p) { c.p = best; moved = true; }
     });
-    // equilibrio = nadie se mueve, o los carritos repiten un ciclo de posiciones (oscilan en torno al mismo punto)
-    const key = carts.map((k) => k.p.toFixed(3)).join("|");
-    stable = !moved || hist.includes(key);
-    hist.push(key); if (hist.length > 8) hist.shift();
-    steps++; return !stable;
+    stable = !moved;
+    steps++; return !stable && steps < MAX_STEPS;
   }
   function draw() {
     g.clearRect(0, 0, W, H); g.fillStyle = "#0a1020"; g.fillRect(0, 0, W, H);
-    const pos = carts.map((c) => c.p);
+    const pos = carts.map((c) => c.p), o = opciones();
     g.font = "bold 22px system-ui"; g.textAlign = "center";
     if (mode === "h") {
       const x0 = 40, x1 = W - 40, yb = H - 120, X = (v) => x0 + v * (x1 - x0);
       g.fillStyle = "#1b5e8a"; g.fillRect(0, yb + 40, W, H - yb - 40); // mar
       g.fillStyle = "#e9c46a"; g.fillRect(x0, yb, x1 - x0, 40); // arena
-      const NB = 40, hist = Array(NB).fill(0); cons.forEach((x) => hist[Math.min(NB - 1, Math.floor(x * NB))]++);
-      const mx = Math.max(...hist), bw = (x1 - x0) / NB;
-      hist.forEach((h, b) => { const cx = (b + 0.5) / NB, o = pos.length ? owner(cx, pos) : -1, bh = (h / mx) * (yb - 120);
-        g.fillStyle = o < 0 ? "#4b587c" : COLS[o]; g.globalAlpha = 0.85; g.fillRect(x0 + b * bw + 1, yb - bh, bw - 2, bh); g.globalAlpha = 1; });
+      const NB = 40, hist = Array.from({ length: NB }, () => Array(pos.length + 1).fill(0));
+      cons.forEach((x, i) => hist[Math.min(NB - 1, Math.floor(x * NB))][A.eleccion(x, pos, o, i) + 1]++);
+      const mx = Math.max(...hist.map((h) => h.reduce((a, b) => a + b))), bw = (x1 - x0) / NB;
+      g.globalAlpha = 0.85;
+      hist.forEach((h, b) => {
+        let y = yb;
+        h.forEach((n, j) => {
+          if (!n) return;
+          const bh = (n / mx) * (yb - 120);
+          g.fillStyle = j ? COLS[j - 1] : "#4b587c";
+          y -= bh; g.fillRect(x0 + b * bw + 1, y, bw - 2, bh);
+        });
+      });
+      g.globalAlpha = 1;
       g.fillStyle = "#1e293b"; g.font = "600 26px system-ui"; g.fillText("toca la arena para colocar un carrito", W / 2, yb + 29);
       g.strokeStyle = "#ffffff55"; g.setLineDash([6, 6]); g.beginPath(); g.moveTo(X(0.5), 70); g.lineTo(X(0.5), yb); g.stroke(); g.setLineDash([]);
       // Separar solo las insignias cuando varios carritos convergen en el mismo punto.
@@ -684,13 +704,21 @@ simInits.p4 = async () => {
         g.beginPath(); g.moveTo(x, yb - 6); g.lineTo(x - 16, yb - 38); g.lineTo(x + 16, yb - 38); g.closePath(); g.fill(); g.stroke();
       });
     } else {
-      const cx = W / 2, cy = H / 2 + 10, R = Math.min(W, H) * 0.36, A = (v) => v * 2 * Math.PI - Math.PI / 2;
+      const cx = W / 2, cy = H / 2 + 10, R = Math.min(W, H) * 0.36, angulo = (v) => v * 2 * Math.PI - Math.PI / 2;
       g.strokeStyle = "#e9c46a"; g.lineWidth = 26; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.stroke();
-      cons.forEach((x, k) => { const o = pos.length ? owner(x, pos) : -1, r = R - 34 - (k % 9) * 7, a = A(x);
-        g.fillStyle = o < 0 ? "#4b587c" : COLS[o]; g.fillRect(cx + r * Math.cos(a) - 2, cy + r * Math.sin(a) - 2, 4, 4); });
-      carts.forEach((c, i) => { const a = A(c.p), x = cx + R * Math.cos(a), y = cy + R * Math.sin(a);
-        g.fillStyle = COLS[i]; g.strokeStyle = "#000"; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 17, 0, 7); g.fill(); g.stroke();
-        g.fillStyle = "#fff"; g.font = "bold 22px system-ui"; g.fillText(String.fromCharCode(65 + i), cx + (R + 40) * Math.cos(a), cy + (R + 40) * Math.sin(a) + 8); });
+      cons.forEach((x, k) => { const elegido = A.eleccion(x, pos, o, k), r = R - 34 - (k % 9) * 7, a = angulo(x);
+        g.fillStyle = elegido < 0 ? "#4b587c" : COLS[elegido]; g.fillRect(cx + r * Math.cos(a) - 2, cy + r * Math.sin(a) - 2, 4, 4); });
+      A.gruposSalop(pos).forEach((grupo) => {
+        const a = angulo(pos[grupo[0]]), x = cx + R * Math.cos(a), y = cy + R * Math.sin(a), arco = 2 * Math.PI / grupo.length;
+        grupo.forEach((i, j) => {
+          g.fillStyle = COLS[i]; g.beginPath(); g.moveTo(x, y); g.arc(x, y, 17, j * arco, (j + 1) * arco); g.fill();
+        });
+        g.strokeStyle = "#000"; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 17, 0, 7); g.stroke();
+        g.fillStyle = "#fff"; g.font = "bold 22px system-ui";
+        const etiqueta = grupo.map((i) => String.fromCharCode(65 + i)).join("·");
+        const margen = Math.min(60, (grupo.length - 1) * 12);
+        g.fillText(etiqueta, cx + (R + 40 + margen) * Math.cos(a), cy + (R + 40) * Math.sin(a) + 8, 130);
+      });
       g.fillStyle = "#e2e8f0"; g.font = "600 25px system-ui"; g.fillText("toca el paseo circular", cx, cy + 8);
     }
     const s = shares(pos);
@@ -700,7 +728,7 @@ simInits.p4 = async () => {
       return `<div style="width:${pct}%;background:${COLS[i]}">${label}</div>`;
     }).join("");
     $("#st4").innerHTML = carts.length < 2 ? "Añade al menos <b>2 carritos</b> tocando el dibujo." :
-      `Paso ${steps} · ${stable ? "<b style='color:#3ddc97'>Equilibrio: ningún carrito gana moviéndose</b>" : "los carritos buscan más clientes…"}` +
+      `Paso ${steps} · ${stable ? "<b style='color:#3ddc97'>Equilibrio: ningún carrito gana moviéndose</b>" : steps >= MAX_STEPS ? "Ciclo dinámico (sin equilibrio estático tras 250 pasos): los rivales persiguen o rodean al líder" : "los carritos buscan más clientes…"}` +
       (mode === "h" && carts.length === 2 ? " · Óptimo social: ¼ y ¾" : "") +
       (mode === "s" && stable && dist === "u" ? " · En Salop, sin precios y con bañistas repartidos uniformemente, cualquier punto entre tus dos vecinos da la misma cuota." : "");
     extras(pos);
@@ -712,13 +740,14 @@ simInits.p4 = async () => {
       [pos.length ? m.cuotas.map((c, i) => `${String.fromCharCode(65 + i)} ${Math.round((100 * c) / NC)}%`).join(" · ") : "—", "Cuota de mercado de cada carrito"],
       [`${fmt(m.perdidos)} (${fmt(m.perdidosPct, 0)} %)`, "Clientes perdidos (no compran)"],
       [pos.length ? fmt(m.distanciaMedia * 100, 1) + " % playa" : "—", "Distancia media caminada"],
-      [alc >= 1 ? "toda la playa" : fmt(alc * 100, 0) + " % playa", "Lo máximo que camina un bañista"],
+      [alc >= 1 ? "toda la playa" : fmt(alc * 100, 1) + " % playa", "Lo máximo que camina un bañista"],
     ]);
     const t = o.t, F = +$("#s4f").value, S = A.salop({ t, F, c: COSTE_MG });
     $("#r4salop").innerHTML = `<div class="kpis"><div class="kpi"><b>${S.nL}</b><span>Carritos con libre entrada (n* = √(t/F) = ${fmt(S.nLibre, 2)})</span></div>` +
       `<div class="kpi"><b>${S.nO}</b><span>Óptimo social (n° = ½·√(t/F) = ${fmt(S.nOptimo, 2)})</span></div>` +
       `<div class="kpi"><b>${fmt(S.precio, 2)} €</b><span>Precio de equilibrio c + t/n</span></div><div class="kpi"><b>${fmt(S.perdida, 3)}</b><span>Pérdida de bienestar (costes de más)</span></div></div>` +
-      `<p class="small mut">Con libre entrada entran carritos hasta que el beneficio t/n² − F llega a cero: el mercado acaba con el doble de carritos de los que minimizan costes fijos + transporte (F·n + t/4n).</p>`;
+      (S.nL <= S.nO ? `<p class="small mut">Con costes fijos tan altos solo es viable 1 carrito, que coincide con el óptimo social entero.</p>`
+        : `<p class="small mut">Con libre entrada entran carritos hasta que el beneficio t/n² − F llega a cero: el mercado acaba con el doble de carritos de los que minimizan costes fijos + transporte (F·n + t/4n).</p>`);
     $("#b4libre").textContent = S.nL > 8 ? `Colocar 8 carritos (con libre entrada serían ${S.nL}; el paseo dibuja 8 como máximo)`
       : S.nL === 1 ? "Colocar el único carrito de libre entrada" : `Colocar los ${S.nL} carritos de libre entrada`;
     const n = Math.max(1, pos.length), Cn = A.cournot({ n, v: o.v, c: COSTE_MG, N: NC }), Mo = A.cournot({ n: 1, v: o.v, c: COSTE_MG, N: NC });
@@ -730,23 +759,23 @@ simInits.p4 = async () => {
       `<p class="small mut">Cournot: demanda lineal P = v·(1 − Q/N) con v = precio de reserva, N = ${NC} bañistas y coste marginal ${fmt(COSTE_MG, 2)} €. Más competidores bajan el precio hacia el coste marginal.</p>`;
   }
   const stop = () => { clearInterval(timer); timer = null; $("#b4play").textContent = "▶ Play"; };
-  $("#b4play").onclick = () => { if (timer) return stop(); $("#b4play").textContent = "⏸ Pausa";
+  $("#b4play").onclick = () => { if (timer) return stop(); if (steps >= MAX_STEPS || carts.length < 2) return; $("#b4play").textContent = "⏸ Pausa";
     timer = setInterval(() => { const m = step(); draw(); if (!m && carts.length >= 2) stop(); }, 90); };
   $("#b4step").onclick = () => { step(); draw(); };
-  $("#b4clear").onclick = () => { stop(); carts = []; steps = 0; hist = []; stable = false; draw(); };
-  $$("#g4mode button").forEach((b) => (b.onclick = () => { $$("#g4mode button").forEach((x) => x.classList.toggle("on", x === b)); mode = b.dataset.m; stop(); carts = []; steps = 0; hist = []; stable = false; seed(); draw(); }));
-  $("#s4dist").onchange = (e) => { dist = e.target.value; sample(); steps = 0; hist = []; stable = false; draw(); };
+  $("#b4clear").onclick = () => { stop(); carts = []; steps = 0; stable = false; draw(); };
+  $$("#g4mode button").forEach((b) => (b.onclick = () => { $$("#g4mode button").forEach((x) => x.classList.toggle("on", x === b)); mode = b.dataset.m; stop(); carts = []; steps = 0; stable = false; seed(); draw(); }));
+  $("#s4dist").onchange = (e) => { dist = e.target.value; sample(); steps = 0; stable = false; draw(); };
   cv.addEventListener("pointerdown", (e) => {
     const r = cv.getBoundingClientRect(), x = ((e.clientX - r.left) * W) / r.width, y = ((e.clientY - r.top) * H) / r.height;
     if (carts.length >= 8) return;
     let p;
     if (mode === "h") p = Math.min(1, Math.max(0, (x - 40) / (W - 80)));
     else { const a = Math.atan2(y - (H / 2 + 10), x - W / 2) + Math.PI / 2; p = ((a / (2 * Math.PI)) % 1 + 1) % 1; }
-    carts.push({ p: Math.round(p * 100) / 100 }); steps = 0; hist = []; stable = false; draw();
+    carts.push({ p: Math.round(p * 100) / 100 }); steps = 0; stable = false; draw();
   });
   function seed() { carts = mode === "h" ? [{ p: 0.05 }, { p: 0.7 }] : [{ p: 0 }, { p: 0.1 }, { p: 0.5 }]; }
   // Precio de reserva, calidad, transporte y coste fijo: cambian la demanda, así que el equilibrio se vuelve a buscar
-  const reiniciar = () => { steps = 0; hist = []; stable = false; draw(); };
+  const reiniciar = () => { steps = 0; stable = false; draw(); };
   sliders([["s4v", "o4v", (x) => fmt(x, 2) + " €"], ["s4q", "o4q", (x) => "+" + fmt(x, 2) + " €"], ["s4t", "o4t", (x) => fmt(x, 1) + " €"], ["s4f", "o4f", (x) => fmt(x, 3) + " €"]], reiniciar);
   $("#b4libre").onclick = () => {
     const S = A.salop({ t: +$("#s4t").value, F: +$("#s4f").value, c: COSTE_MG }), n = Math.min(8, S.nL);
@@ -851,9 +880,9 @@ simInits.p6 = async () => {
       `<div class="m6-reparto">${["teoria", "cuantitativo", "riesgos"].map((k) => `<div><b>${NOMBRE_AREA[k]}</b><span>${esc(d.reparto[k] || "—")}</span></div>`).join("")}</div>`;
     const e2 = `<h4><span class="m6-nivel">Nivel 2</span> Analistas Junior · producción por áreas</h4><div class="m6-areas">` + res.analistas.map((x) => `<article><b>${NOMBRE_AREA[x.area]}</b><p>${esc(x.sintesis)}</p><div>${x.citas.map((id) => chipCita(id, F)).join(" ")}` +
       `${(x.no_detectadas || []).map((id) => `<span class="m6-cita bad" title="Cita que no está en la lista de fuentes">⚠️ ${esc(id)}</span>`).join(" ")}${x.citas.length || (x.no_detectadas || []).length ? "" : '<span class="mut small">sin citas</span>'}</div></article>`).join("") + `</div>`;
-    const ctrl = { superado: ["ok", "Control duro superado"], "sin verificar": ["mid", "Fuentes sin verificar en vivo"], "con incidencias": ["bad", "Control duro: incidencias bloqueadas"], desactivado: ["bad", "Control duro desactivado"] }[a.control_duro] || ["mid", a.control_duro];
+    const ctrl = { superado: ["ok", "Control duro superado"], "sin verificar": ["mid", "Fuentes sin verificar en vivo"], sin_verificar: ["mid", "Fuentes sin verificar en vivo"], "con incidencias": ["bad", "Control duro: incidencias bloqueadas"], desactivado: ["bad", "Control duro desactivado"] }[a.control_duro] || ["mid", a.control_duro];
     const e3 = `<h4><span class="m6-nivel">Nivel 3</span> Revisor Senior + Socio de Calidad / RRHH · bottom-up y controles duros</h4>` +
-      `<p><span class="pill ${ctrl[0]}">${esc(ctrl[1])}</span> <span class="small">Rigor <b>${fmt(a.rigor, 1)}/10</b> · estructura ${a.estructura_ok ? "completa ✅" : "incompleta ⚠️"}</span></p>` +
+      `<p><span class="pill ${ctrl[0]}">${esc(ctrl[1])}</span> <span class="small">Rigor <b>${fmt(a.rigor, 1)}/10</b> · estructura ${a.estructura_ok ? "completa\u00a0✅" : "incompleta\u00a0⚠️"}</span></p>` +
       `<div class="kpis"><div class="kpi"><b>${a.verificadas.length}</b><span>Citas con DOI verificado</span></div><div class="kpi"><b>${a.no_verificadas.length}</b><span>Citas sin verificar</span></div>` +
       `<div class="kpi"><b>${Number(a.citas_inventadas_bloqueadas) || 0}</b><span>Citas inventadas bloqueadas</span></div><div class="kpi"><b>${(a.no_detectadas || []).length}</b><span>Citas inventadas NO detectadas</span></div></div>` +
       (a.rechazadas.length ? `<p class="small">🚫 Bloqueadas por no estar en la lista: ${a.rechazadas.map((x) => `<code>${esc(x)}</code>`).join(", ")}</p>` : "") +
@@ -862,13 +891,14 @@ simInits.p6 = async () => {
       (res.acta ? `<div class="m6-acta"><b>📝 ACTA DE DESPIDO Y CONTRATACIÓN</b><dl><dt>Agente</dt><dd>${esc(res.acta.agente.replace(/_/g, " "))}</dd><dt>Motivo</dt><dd>${esc(res.acta.motivo)}</dd>` +
         `<dt>Relevo</dt><dd><s>${esc(res.acta.saliente)}</s> → <b>${esc(res.acta.entrante)}</b></dd><dt>Lección nueva en memoria_firma</dt><dd>«${esc(res.acta.leccion)}»</dd></dl>` +
         `<p class="small mut">${res.acta.origen === "sin_memoria" ? "Simulación v3: sin memoria, los errores ya corregidos se repiten." : "Disparada por el control duro de citas."}</p></div>`
-        : `<p class="m6-ok">✅ 0 despidos: todos los agentes superan el control, como en la ejecución final v6.0.</p>`);
+        : a.control_duro === "superado" ? `<p class="m6-ok">✅ 0 despidos: todos los agentes superan el control, como en la ejecución final v6.0.</p>`
+        : `<p class="note">0 despidos. ${a.control_duro === "desactivado" ? "El control duro estaba apagado." : a.control_duro === "con incidencias" ? "Se bloquearon incidencias sin relevar a ningún agente." : "Faltan fuentes verificadas para completar el control."}</p>`);
     const nota = (v, t) => `<div class="m6-nota"><b>${v === null ? "—" : fmt(v, 2)}</b><span>${t}</span></div>`;
     const e4 = `<h4><span class="m6-nivel">Nivel 4</span> Carta de opinión · ${c.nota_coauditor === null ? "auditoría simple" : "doble auditoría"}</h4>` +
       `<div class="m6-notas">${nota(c.nota_socio, "Socio de Calidad (nube)")}${c.nota_coauditor === null ? `<div class="m6-nota off"><b>—</b><span>Co-Auditor apagado</span></div>` : nota(c.nota_coauditor, "Co-Auditor independiente (local)")}` +
       `${c.discrepancia === null ? "" : `<div class="m6-nota dif"><b>${fmt(c.discrepancia, 2)}</b><span>Discrepancia exacta</span></div>`}</div>` +
       `<ul class="m6-lista">${c.observaciones.map((o) => `<li>${esc(o)}</li>`).join("")}</ul>`;
-    const e5 = `<h4><span class="m6-nivel">Fase 5</span> Matriz de trazabilidad y defensa ante el tribunal</h4><div style="overflow-x:auto"><table><tr><th>Hallazgo</th><th>Fuente</th><th>Estado</th></tr>` +
+    const e5 = `<h4><span class="m6-nivel">Fase 5</span> Matriz de trazabilidad y defensa ante el tribunal</h4><div style="overflow-x:auto"><table class="m6-matriz"><tr><th>Hallazgo</th><th>Fuente</th><th>Estado</th></tr>` +
       res.matriz.map((h) => `<tr><td>${esc(h.texto)}</td><td>${h.fuente ? chipCita(h.fuente, F) : h.fuente_no_verificable ? `<span class="m6-cita bad">⚠️ ${esc(h.fuente_no_verificable)}</span>` : '<span class="mut">—</span>'}</td>` +
         `<td><span class="pill ${h.estado === "VERIFICADA" ? "ok" : "mid"}">${esc(h.estado)}</span></td></tr>`).join("") + `</table></div>` +
       `<div class="m6-tribunal">${res.tribunal.map((t, i) => `<div class="m6-preg"><p><b>${i + 1}.</b> ${esc(t.pregunta)}</p><details><summary>Ver pista de defensa</summary><p>${esc(t.pista)}</p></details>` +

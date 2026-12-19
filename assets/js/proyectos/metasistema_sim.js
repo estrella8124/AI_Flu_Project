@@ -192,7 +192,7 @@
       return { texto: prosa(recortar(h.texto, 240)), fuente, estado: fuente && porId.get(fuente).verificada ? "VERIFICADA" : "A REVISAR", ...(noDet ? { fuente_no_verificable: citaRechazada(h.fuente) } : {}) };
     });
     const auditoria = auditar(entrada, direccion, analistas, matriz, rechazadas);
-    if (!controlDuro) { auditoria.no_detectadas = [...new Set(noDetectadas)]; if (noDetectadas.length) auditoria.control_duro = "desactivado"; }
+    if (!controlDuro) { auditoria.no_detectadas = [...new Set(noDetectadas)]; auditoria.control_duro = "desactivado"; }
     return { direccion, analistas, auditoria, acta: acta(entrada, auditoria, porArea), matriz };
   }
 
@@ -260,9 +260,12 @@
     else if (cfg.enfoque === "empirico") obs.push("Faltan pruebas de robustez (otras especificaciones y periodos) para sostener la H1.", "La identificación causal depende de variables de control que deben justificarse.");
     else obs.push("No se documenta el protocolo PRISMA (búsqueda, cribado e inclusión) con su diagrama de flujo.", "Falta valorar la calidad y el riesgo de sesgo de los estudios incluidos.");
     if (!cfg.doble_auditoria) {
-      // sin doble auditoría se conserva el aviso de ausencia de fuentes (no se afirma «citas trazables» sin fuentes)
-      obs.splice(0, obs.length, ...(hayFuentes ? ["Estructura completa y citas trazables a la lista de fuentes."]
-        : ["Sin fuentes verificables el trabajo no puede sostener sus afirmaciones: hace falta una búsqueda con DOI."]),
+      const trazable = a.auditoria.control_duro === "superado" && a.auditoria.estructura_ok && ratio === 1;
+      const balance = !hayFuentes ? "Sin fuentes verificables el trabajo no puede sostener sus afirmaciones: hace falta una búsqueda con DOI."
+        : trazable ? "Estructura completa y citas trazables a la lista de fuentes."
+        : a.auditoria.control_duro === "desactivado" ? "Control duro desactivado. Revisa las citas antes de entregar."
+        : "Queda pendiente revisar la estructura o verificar las fuentes citadas.";
+      obs.splice(0, obs.length, balance,
         "Sin segunda opinión independiente: la nota no se contrasta con otro auditor.");
     }
     return { nota_socio: socio, nota_coauditor: co, discrepancia: co === null ? null : red2(Math.abs(socio - co)), observaciones: obs.slice(0, 3) };

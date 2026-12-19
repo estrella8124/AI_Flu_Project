@@ -20,16 +20,16 @@
   function empatados(x, posiciones, { circular = false, v = Infinity, p = 0, t = 1, calidades = [] } = {}) {
     let umax = -Infinity, dmin = Infinity, lista = [];
     posiciones.forEach((pos, i) => {
-      const d = distancia(x, pos, circular), u = v + (calidades[i] || 0) - p - t * d;
+      const d = distancia(x, pos, circular), u = (v === Infinity ? 0 : v) + (calidades[i] || 0) - p - t * d;
       if (u > umax + 1e-12 || (Math.abs(u - umax) <= 1e-12 && d < dmin - 1e-12)) { umax = u; dmin = d; lista = [i]; }
       else if (Math.abs(u - umax) <= 1e-12 && Math.abs(d - dmin) <= 1e-12) lista.push(i);
     });
-    return lista.length && umax >= -1e-12 ? lista : [];
+    return v === Infinity || umax >= -1e-12 ? lista : [];
   }
   /* Carrito elegido por un bañista en x (−1 si no compra). opciones: {circular, v, p, t, calidades[]} */
-  function eleccion(x, posiciones, opciones = {}) {
+  function eleccion(x, posiciones, opciones = {}, i = 0) {
     const l = empatados(x, posiciones, opciones);
-    return l.length ? l[0] : -1;
+    return l.length ? l[i % l.length] : -1;
   }
   /* Métricas del mercado para una población de bañistas */
   function mercado(consumidores, posiciones, opciones = {}) {
@@ -44,8 +44,18 @@
     const compran = consumidores.length - perdidos;
     return { cuotas, perdidos, perdidosPct: consumidores.length ? (100 * perdidos) / consumidores.length : 0, distanciaMedia: compran ? distTotal / compran : 0 };
   }
-  /* Distancia máxima que camina un bañista sin calidad extra: (v − p)/t */
-  const alcance = ({ v, p, t }) => Math.max(0, (v - p) / t);
+  const alcance = ({ v, p, t, calidades = [] }) => Math.max(0, (v + Math.max(0, ...calidades) - p) / t);
+  /* Agrupar vecinos en el paseo, incluido el salto de 1 a 0. */
+  function gruposSalop(posiciones) {
+    const orden = posiciones.map((p, i) => ({ p, i })).sort((a, b) => a.p - b.p);
+    const grupos = [];
+    orden.forEach(({ p, i }, j) => {
+      if (!j || p - orden[j - 1].p >= 0.015) grupos.push([]);
+      grupos.at(-1).push(i);
+    });
+    if (grupos.length > 1 && 1 + orden[0].p - orden.at(-1).p < 0.015) grupos[0].push(...grupos.pop());
+    return grupos.map((g) => g.sort((a, b) => a - b));
+  }
   /* Salop con costes fijos: libre entrada frente a óptimo social */
   function salop({ t, F, c = 0 }) {
     const coste = (n) => n * F + t / (4 * n);                 // costes fijos + coste medio de transporte (mercado de tamaño 1)
@@ -59,5 +69,5 @@
     const precio = (v + n * c) / (n + 1), Q = Math.max(0, N * (n / (n + 1)) * (1 - c / v));
     return { precio, Q, qi: Q / n, beneficio: ((precio - c) * Q) / n, margen: precio - c };
   }
-  return { distancia, empatados, eleccion, mercado, alcance, salop, cournot };
+  return { distancia, empatados, eleccion, mercado, alcance, gruposSalop, salop, cournot };
 });

@@ -306,7 +306,7 @@
   function cuerpoRadar(R) {
     return { tema: corte(R.tema, 200), ambito: corte(R.ambito, 20),
       fuentes: R.regs.slice(0, 16).map((r) => ({ id: corte(r.id, 40), tipo: corte(r.tipo, 40), titulo: corte(r.titulo, 380), anio: Number.isInteger(r.anio) ? r.anio : null,
-        revista: corte(r.revista, 190), fuente: corte(r.fuente, 30) })),
+        revista: corte(r.revista, 190), fuente: corte(r.fuente, 30), ...(/^10\.\d{4,9}\/\S{1,100}$/.test(r.doi) ? { doi: r.doi } : {}) })),
       leyes: R.leyes.slice(0, 6).map((l) => ({ id: corte(l.id, 40), titulo: corte(l.titulo, 480), anio: Number.isInteger(l.anio) ? l.anio : null })),
       series: R.series.filter((s) => s.es).slice(0, 6).map((s) => ({ id: corte(s.id, 60), nombre: corte(s.nombre, 200), valor: Number.isFinite(s.es.valor) ? s.es.valor : null,
         periodo: corte(s.es.periodo, 20), fuente: corte(s.fuenteNombre, 40) })) };

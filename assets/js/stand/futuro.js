@@ -152,16 +152,18 @@
   function comite(p, a, m) {
     const r = a.res, P50 = r.p50.at(-1), P10 = r.p10.at(-1), P90 = r.p90.at(-1), esf = r.esfuerzo == null ? null : r.esfuerzo * 100;
     const aE = anioDeMes(r.entrada.mes), edadE = r.entrada.mes ? p.edad + Math.ceil(r.entrada.mes / 12) : null;
+    const deficit = P90 < 0 || (P50 < 0 && p.sueldo === 0);
+    const ajuste = "Genera ingresos o reduce gastos para evitar acabar con patrimonio negativo.";
     const econ = {
       rol: "Economista Realista",
       titular: P50 > 40000 ? "Plan sólido si mantienes el ritmo" : P50 > 10000 ? "Plan viable, pero ajustado" : "Plan frágil: el colchón no llega",
       argumentos: [
         `En el escenario central (P50) llegas a 2036 con ${eur(P50)} de patrimonio en euros de hoy; en el pesimista (P10), ${eur(P10)}.`,
         esf == null ? "Sin sueldo no se puede medir el esfuerzo de vivienda: cualquier alquiler saldría de tus ahorros o de tu familia."
-          : `${p.vivienda === "compra" ? "La hipoteca" : "El alquiler"} se lleva el ${num(esf, 0)} % de tu sueldo neto${esf > 35 ? ", por encima del 30–35 % que se considera prudente" : ", dentro del 30–35 % prudente"}.`,
+          : `${p.vivienda === "compra" ? "La hipoteca" : "El alquiler"} se lleva el ${num(esf, 0)} % de tu sueldo neto${esf > 35 ? ", por encima del 30–35 % que se considera prudente" : esf < 30 ? ", muy por debajo del 30 % prudente" : ", dentro del 30–35 % prudente"}.`,
         `Con la inflación española en el ${pct(m.inflacion, 1)} (Eurostat), lo que no sube tu sueldo lo pierde tu poder de compra.`,
       ],
-      recomendacion: esf != null && esf > 35 ? "Reduce el gasto en vivienda (compartir o zona más barata): es lo que más acelera tu plan."
+      recomendacion: deficit ? ajuste : esf != null && esf > 35 ? "Reduce el gasto en vivienda (compartir o zona más barata): es lo que más acelera tu plan."
         : p.ahorroPct < 10 ? "Sube tu ahorro al 15 % del sueldo: es la palanca que más mueve tu patrimonio." : "Mantén el plan y revísalo cada año con tu sueldo real.",
     };
     const dif = a.master.dif, be = a.master.breakEven;
@@ -182,16 +184,19 @@
     const emEdad = r.emancipacion.mes ? p.edad + Math.ceil(r.emancipacion.mes / 12) : null, media = m.emancipacion ?? 30.2;
     const dia = {
       rol: "Abogado del Diablo",
-      titular: P10 < 0 ? "Cuidado: en 1 de cada 10 futuros acabas con deudas" : r.entrada.prob < 50 ? "La entrada del piso es el gran obstáculo" : "Demasiado optimista ante un cisne negro",
+      titular: P90 < 0 ? "En la gran mayoría de las trayectorias acabas con patrimonio negativo"
+        : deficit ? "Sin ingresos, el patrimonio acaba en negativo en el escenario central"
+        : P10 < 0 ? "Cuidado: en 1 de cada 10 futuros acabas con deudas" : r.entrada.prob < 50 ? "La entrada del piso es el gran obstáculo" : "Demasiado optimista ante un cisne negro",
       argumentos: [
         peor ? `Si llega el cisne «${CISNES[peor[0]]}», tu patrimonio central a 10 años varía ${peor[1] >= 0 ? "+" : ""}${eur(peor[1])}.` : "Ya has activado los tres cisnes negros: este es tu escenario de estrés.",
         p.zona.familia ? (emEdad ? `Te emanciparías hacia los ${emEdad} años; la media en España es de ${num(media, 1)} (Eurostat).` : `En 10 años no reúnes lo necesario para emanciparte (media española: ${num(media, 1)} años).`)
+          : r.entrada.prob >= 90 ? `Reúnes la entrada antes de 2036 en el ${num(r.entrada.prob, 0)} % de tus futuros.`
           : `Solo el ${num(r.entrada.prob, 0)} % de tus futuros reúne la entrada antes de 2036: el resto sigue de alquiler.`,
         `Tu escenario pesimista (P10) es ${eur(P10)}: es el que debes poder soportar, no el central.`,
       ],
-      recomendacion: `Antes de comprometerte con una hipoteca, ten un colchón de 6 meses de gastos (≈ ${eur(6 * (GASTO_VIDA + (p.vivienda === "solo" ? p.zona.solo : p.zona.hab)))}).`,
+      recomendacion: deficit ? ajuste : `Antes de comprometerte con una hipoteca, ten un colchón de 6 meses de gastos (≈ ${eur(6 * (GASTO_VIDA + (p.vivienda === "solo" ? p.zona.solo : p.zona.hab)))}).`,
     };
-    const consenso = P10 >= 0 && esf != null && esf <= 35 ? "Plan razonable: mantén el ahorro, vigila el gasto en vivienda y prepara un colchón para los cisnes negros."
+    const consenso = deficit ? ajuste : P10 >= 0 && esf != null && esf <= 35 ? "Plan razonable: mantén el ahorro, vigila el gasto en vivienda y prepara un colchón para los cisnes negros."
       : "Plan arriesgado: baja el peso de la vivienda y construye un colchón antes de dar el siguiente paso.";
     return { agentes: [econ, estr, dia], consenso };
   }

@@ -72,12 +72,15 @@
   /* Cuerpo «tasacion» para /api/vivienda (esquema cerrado del servidor) */
   const r2 = (x) => Math.round(x * 100) / 100;
   const acotar = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
-  /* Cotas = las del esquema cerrado del servidor (desviación −100…10.000 %, z −50…50): una tasación extrema se satura en
+  /* Cotas = las del esquema cerrado del servidor (desviación −100…100.000 %, z −50…50): una tasación extrema se satura en
      vez de provocar un 422 */
-  const COTAS = { desviacion_pct: [-100, 10000], z: [-50, 50] };
+  const COTAS = { desviacion_pct: [-100, 100_000], z: [-50, 50] };
   function cuerpoTasacion(distrito, v, t, M) {
+    // Conservar el lado del umbral ±1 al mostrar y enviar z con dos decimales.
+    let z = r2(acotar(t.z, ...COTAS.z));
+    if (Math.abs(t.z) > 1 && Math.abs(z) === 1) z = Math.sign(t.z) * 1.01;
     return { distrito, m2: r2(v.m2), habitaciones: Math.round(v.hab), metro_km: r2(v.metro), anio: Math.round(v.anio), precio_pedido: Math.round(v.precio),
-      precio_justo: Math.round(t.justo), desviacion_pct: r2(acotar(t.desviacionPct, ...COTAS.desviacion_pct)), z: r2(acotar(t.z, ...COTAS.z)), veredicto: t.veredicto, percentil_distrito: t.percentil === null ? 0 : r2(t.percentil), r2: r2(M.r2) };
+      precio_justo: Math.round(t.justo), desviacion_pct: r2(acotar(t.desviacionPct, ...COTAS.desviacion_pct)), z, veredicto: t.veredicto, percentil_distrito: t.percentil === null ? 0 : r2(t.percentil), r2: r2(M.r2) };
   }
   return { ANIO_REF, regresores, cholesky, ajustar, lnEstimado, tasar, tipica, cuerpoTasacion, VEREDICTOS, COTAS };
 });

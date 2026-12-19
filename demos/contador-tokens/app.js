@@ -294,6 +294,11 @@
     $("#b-quitar").hidden = estado.entradas.length < 2;
   }
   const LARGO_ARO = 2 * Math.PI * 84;
+  // Los documentos de texto sí tienen archivo, pero no usan bloques de tabla.
+  const sinDatos = (r) => !r.archivos.length || (r.esTabla && !r.bloques.length);
+  const descargable = (e) => e.resultado && !sinDatos(e.resultado);
+  const numeroPartes = (e) => sinDatos(e.resultado) ? 0 : e.partes.length || 1;
+  const SIN_FILAS = "Sin filas tras los filtros (no hay datos que enviar)";
   function pintarGlobal() {
     const a = ajustes(), listas = estado.entradas.filter((e) => e.estado === "listo");
     const antes = listas.reduce((s, e) => s + (e.media ? e.media.tokens : e.resultado ? e.resultado.tokensAntes : 0), 0);
@@ -309,8 +314,9 @@
     const est = $("#g-estado"), cargando = estado.entradas.some((e) => e.estado === "cargando");
     let msg, clase = "ok";
     if (!estado.entradas.length) msg = "Añade archivos o pega un texto para empezar.";
+    else if (listas.length && listas.every((e) => e.resultado && sinDatos(e.resultado))) { clase = "warn"; msg = SIN_FILAS; }
     else if (a.cuaderno) {
-      const fuentes = 1 + listas.reduce((s, e) => s + (e.resultado ? (e.partes.length || e.resultado.archivos.length) + (e.resultado.resumenMd ? 1 : 0) : 0), 0);
+      const fuentes = 1 + listas.filter(descargable).reduce((s, e) => s + (e.resultado ? (e.partes.length || e.resultado.archivos.length) + (e.resultado.resumenMd ? 1 : 0) : 0), 0);
       const st = TD.estadoCuaderno(fuentes, a.fuentes, desp);
       if (st === "ok") msg = `📒 <b>Listo para tu cuaderno:</b> ${fuentes} fuentes (~${escH(fmtTokens(desp))} tokens). Descarga el .zip y súbelas como fuentes.`;
       else if (st === "too_many_sources") { clase = "bad"; msg = `🚫 <b>Son ${fuentes} fuentes</b> y tu plan permite unas ${a.fuentes} por cuaderno: sube el tamaño de cada parte o reduce filas y columnas.`; }
@@ -329,7 +335,7 @@
       ? (calibrados ? `✅ Medido con Gemini (countTokens): ${medidos.length - calibrados} exacto(s) y ${calibrados} calibrado(s) con una muestra (aproximación muy cercana, no exacta).`
         : "✅ Recuento exacto: los valores de los archivos proceden de Gemini (countTokens).")
       : `Estimación local con +${Math.round((TD.MARGEN - 1) * 100)} % de margen de seguridad. Para la cifra exacta, «Medir tokens exactos con Gemini».`;
-    $("#b-todo").hidden = listas.filter((e) => e.resultado).length < 2;
+    $("#b-todo").hidden = listas.filter(descargable).length < 2;
   }
 
   /* ---------------------------------------------------------------- pintado: tarjeta de resultado */
@@ -360,7 +366,8 @@
         `<p class="meta">${escH(e.media.meta)}. Las imágenes, el audio y el vídeo no se pueden comprimir aquí: solo se cuentan. Para la cifra exacta usa tu propia clave.</p>`;
       abajo.innerHTML = ""; return;
     }
-    const r = e.resultado, a = ajustes(), ex = exactoVigente(e), nPartes = e.partes.length || 1;
+    const r = e.resultado, a = ajustes(), ex = exactoVigente(e), nPartes = numeroPartes(e);
+    const deshabilitado = nPartes ? "" : " disabled";
     const chapa = ex ? `<span class="chapa ${e.exacto.modo === "exacto" ? "exa" : "cal"}">${e.exacto.modo === "exacto" ? "exacto" : "calibrado"}</span>` : '<span class="chapa est">estimado</span>';
     const meta = [`<b>Conversión:</b> ${escH(r.descripcion)}`];
     if (r.esTabla) meta.push(`<b>Filas enviadas:</b> ${fmtInt(r.metadata.filasDespues)}`);
@@ -371,15 +378,15 @@
     for (const [tabla, desc, quitadas] of r.metadata.filtros || []) avisos.push(`<li class="${quitadas ? "ok" : "mal"}">🔎 ${escH(tabla)} · ${escH(desc)}: quita ${fmtInt(quitadas)} filas${quitadas ? "" : " (no quita ninguna: revisa el filtro)"}</li>`);
     if (ex && e.exacto.modo === "calibrado") avisos.push(`<li>🎯 Recuento calibrado con Gemini: se midió una muestra de ${TD.fmtKB(e.exacto.muestra)} y se extrapoló a todo el texto (para la cifra exacta de más de 64 KB, usa tu propia clave).</li>`);
     arriba.innerHTML = `<div class="metricas">${metrica(fmtTokens(r.tokensAntes), "tokens antes")}${metrica(fmtTokens(tokensDe(e)), "tokens después", chapa)}` +
-      `${metrica(pctAhorro(r), "ahorro")}${metrica(TD.fmtKB(r.bytesDespues), `tamaño (original ${TD.fmtKB(e.tamano || 0)})`)}${metrica(String(nPartes), nPartes > 1 ? "partes" : "parte")}</div>` +
+      `${metrica(pctAhorro(r), "ahorro")}${metrica(TD.fmtKB(r.bytesDespues), `tamaño (original ${TD.fmtKB(e.tamano || 0)})`)}${metrica(String(nPartes), nPartes === 1 ? "parte" : "partes")}</div>` +
       `<p class="meta">${meta.join(" · ")}</p>${avisos.length ? `<ul class="avisos">${avisos.join("")}</ul>` : ""}`;
     if (r.esTabla && !sel.dataset.listo) { sel.innerHTML = htmlSeleccion(e); sel.dataset.listo = "1"; }
     if (!r.esTabla) sel.innerHTML = "";
     const pest = [["enviar", "📨 Cómo enviarlo a Gemini"], ["comparar", "👀 Antes / Después"], ["resumen", "📊 Resumen estadístico"], ["ocupa", "⚖️ Qué ocupa más"]];
     e._copias = [];
     abajo.innerHTML = `<div class="descargas">` +
-      `<button type="button" class="btn acc" data-descargar="zip">${e.partes.length ? `🧩 ${e.partes.length} partes + instrucciones (.zip)` : "📦 Archivo + instrucciones (.zip)"}</button>` +
-      `<button type="button" class="btn fantasma" data-descargar="completo">⬇️ Archivo completo (${escH(r.archivos.length === 1 ? "." + extDe(r.archivos[0][0]) : r.archivos.length + " tablas")})</button>` +
+      `<button type="button" class="btn acc" data-descargar="zip"${deshabilitado}>${e.partes.length ? `🧩 ${e.partes.length} partes + instrucciones (.zip)` : "📦 Archivo + instrucciones (.zip)"}</button>` +
+      `<button type="button" class="btn fantasma" data-descargar="completo"${deshabilitado}>⬇️ Archivo completo (${escH(r.archivos.length === 1 ? "." + extDe(r.archivos[0][0]) : r.archivos.length + " tablas")})</button>` +
       (r.resumenMd ? `<button type="button" class="btn fantasma" data-descargar="resumen">📊 Resumen estadístico (.md)</button>` : "") +
       (e.nb ? `<button type="button" class="btn fantasma" data-descargar="nb">📓 .ipynb sin salidas</button>` : "") + `</div>` +
       `<div class="pestanas" role="tablist">${pest.map(([k, t]) => `<button type="button" role="tab" id="tab-${e.id}-${k}" aria-controls="pan-${e.id}-${k}" aria-selected="${e.pestana === k}" data-pestana="${k}">${t}</button>`).join("")}</div>` +
@@ -393,6 +400,7 @@
     return htmlOcupa(e);
   }
   function htmlEnviar(e, a) {
+    if (sinDatos(e.resultado)) return `<div class="alerta warn">${SIN_FILAS}</div>`;
     const r = e.resultado, partes = e.partes, n = Math.max(1, partes.length), c = ctx();
     const patron = partes.length ? partes[0].nombreArchivo.replace("parte01", "parteXX").replace("parte001", "parteXXX") : "";
     const m = TD.mensajes(r.nombre, n, r.esTabla, c, patron, !!r.resumenMd);
@@ -406,7 +414,6 @@
       return h;
     }
     const st = TD.estadoAjuste(tokensDe(e), a.parte, a.contexto);
-    if (!r.archivos.length || (r.esTabla && !r.bloques.length)) return h + `<div class="alerta warn">No queda ninguna fila con los filtros y columnas elegidos: no hay nada que enviar.</div>`;
     if (!partes.length) {
       if (st === "overflow") h += `<div class="alerta bad">El archivo cabe en una parte de tu tamaño máximo, pero no en la memoria del plan junto a lo demás: revisa la memoria o reduce los datos.</div>`;
       return h + `<p class="paso">Adjunta <code>${escH(r.archivos[0][0])}</code> (o el .zip) y escribe:</p>${cajaMensaje(e, m.single)}`;
@@ -424,7 +431,7 @@
   function htmlComparar(e) {
     const r = e.resultado, despues = e.partes.length ? e.partes[0].texto : r.textoOptimizado;
     return `<div class="metricas">${metrica(fmtTokens(r.tokensAntes), "tokens antes")}${metrica(fmtTokens(tokensDe(e)), "tokens después")}${metrica(pctAhorro(r), "ahorro")}` +
-      `${metrica(TD.fmtKB(e.tamano || 0), "tamaño original")}${metrica(TD.fmtKB(r.bytesDespues), "tamaño optimizado")}${metrica(String(Math.max(1, e.partes.length)), "partes")}</div>` +
+      `${metrica(TD.fmtKB(e.tamano || 0), "tamaño original")}${metrica(TD.fmtKB(r.bytesDespues), "tamaño optimizado")}${metrica(String(numeroPartes(e)), "partes")}</div>` +
       `<div class="comparar" style="margin-top:10px"><div><h4>Antes (enviar el archivo tal cual)</h4><pre class="vista">${escH(recorte(r.vistaAntes || "(sin vista previa)"))}</pre></div>` +
       `<div><h4>Después (optimizado${e.partes.length ? ", parte 1" : ""})</h4><pre class="vista">${escH(recorte(despues))}</pre></div></div>`;
   }
@@ -529,9 +536,8 @@
   async function accionDescarga(e, tipo, boton) {
     procesarPendientes();
     const r = e.resultado;
-    if (!r) return;
+    if (!r || ((tipo === "completo" || tipo === "zip") && sinDatos(r))) return;
     if (tipo === "completo") {
-      if (!r.archivos.length || (r.esTabla && !r.bloques.length)) throw new Error("no queda ninguna fila con los filtros elegidos");
       if (r.archivos.length === 1) descargar(r.archivos[0][0], r.archivos[0][1], r.archivos[0][0].endsWith(".csv") ? "text/csv;charset=utf-8" : "text/plain;charset=utf-8");
       else descargar(`${raiz(r.nombre)}_tablas_gemini.zip`, await crearZip(r.archivos));
     } else if (tipo === "resumen") descargar(`${raiz(r.nombre)}_resumen.md`, r.resumenMd, "text/markdown;charset=utf-8");
@@ -547,7 +553,8 @@
   }
   async function descargarTodo() {
     procesarPendientes();
-    const b = $("#b-todo"), listas = estado.entradas.filter((e) => e.resultado), datos = [], archivos = [];
+    const b = $("#b-todo"), listas = estado.entradas.filter(descargable), datos = [], archivos = [];
+    if (!listas.length) return;
     b.disabled = true;
     try {
       for (const e of listas) { datos.push(TD.descripcionDatos(e.resultado, e.partes)); archivos.push(...TD.archivosParaEnviar(e.resultado, e.partes, ajustesInstr(), ctx(), raiz(e.nombre), false)); }

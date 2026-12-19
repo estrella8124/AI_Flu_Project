@@ -11,7 +11,7 @@
     
     <!-- Fuentes y Iconos -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0" crossorigin="anonymous" referrerpolicy="no-referrer">
 
     <!-- Librerías de visualización -->
     <!-- Versiones fijas con Subresource Integrity (sha384 calculado sobre el archivo publicado; idéntico en jsDelivr y unpkg) -->
@@ -1053,15 +1053,15 @@
 
                 const validUrl = getValidUrl(node);
                 const idCellHtml = validUrl 
-                    ? `<a href="${escapeHtml(validUrl)}" target="_blank" rel="noopener" style="color: inherit; text-decoration: underline;">${shortId(node.id)}</a>`
-                    : `<span title="Sin URL disponible" style="cursor: not-allowed; opacity: 0.7;">${shortId(node.id)}</span>`;
+                    ? `<a href="${escapeHtml(validUrl)}" target="_blank" rel="noopener" style="color: inherit; text-decoration: underline;">${escapeHtml(shortId(node.id))}</a>`
+                    : `<span title="Sin URL disponible" style="cursor: not-allowed; opacity: 0.7;">${escapeHtml(shortId(node.id))}</span>`;
 
                 tr.innerHTML = `
                     <td style="color: var(--text-muted); font-family: monospace; font-size: 0.75rem;">${idCellHtml}</td>
                     <td style="font-weight: 500; color: var(--text-primary); max-width: 300px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${escapeHtml(node.title)}">${escapeHtml(node.title)}</td>
-                    <td>${node.year}</td>
-                    <td><span class="badge ${badgeClass}">${typeLabel(node.type)}</span></td>
-                    <td><i class="fa-solid fa-quote-right" style="font-size:0.7rem; margin-right:4px; color:var(--accent-primary);"></i>${node.citations || 0}</td>
+                    <td>${Number(node.year) || 0}</td>
+                    <td><span class="badge ${badgeClass}">${escapeHtml(typeLabel(node.type))}</span></td>
+                    <td><i class="fa-solid fa-quote-right" style="font-size:0.7rem; margin-right:4px; color:var(--accent-primary);"></i>${Number(node.citations) || 0}</td>
                 `;
                 tbody.appendChild(tr);
             });
@@ -1185,8 +1185,8 @@
             const el = document.createElement('div');
             el.className = 'net-tooltip';
             el.innerHTML = `<b>${escapeHtml(n.title)}</b>
-                <span>${escapeHtml(firstAuthorSurname(n.authors))} · ${n.year} · ${typeLabel(n.type)}</span><br>
-                <span>Citas: ${n.citations || 0} · Vínculos visibles: ${deg}</span>`;
+                <span>${escapeHtml(firstAuthorSurname(n.authors))} · ${Number(n.year) || 0} · ${escapeHtml(typeLabel(n.type))}</span><br>
+                <span>Citas: ${Number(n.citations) || 0} · Vínculos visibles: ${Number(deg) || 0}</span>`;
             return el;
         }
 
@@ -1312,14 +1312,14 @@
 
             panel.innerHTML = `
                 <button class="ni-close" onclick="closeNodeDetails()" title="Cerrar"><i class="fa-solid fa-xmark"></i></button>
-                <div class="ni-head"><span class="ni-dot" style="background:${typeColor(n.type)}"></span>${typeLabel(n.type)} · ${n.year}</div>
+                <div class="ni-head"><span class="ni-dot" style="background:${escapeHtml(typeColor(n.type))}"></span>${escapeHtml(typeLabel(n.type))} · ${Number(n.year) || 0}</div>
                 <h4>${escapeHtml(n.title)}</h4>
                 <p class="ni-authors"><i class="fa-regular fa-user"></i> ${escapeHtml(n.authors || 'Autor desconocido')}</p>
                 <p class="ni-source"><i class="fa-solid fa-book-open"></i> ${escapeHtml(n.source)}</p>
                 <div class="ni-metrics">
-                    <div><strong>${(n.citations || 0).toLocaleString('es-ES')}</strong><span>Citas</span></div>
+                    <div><strong>${(Number(n.citations) || 0).toLocaleString('es-ES')}</strong><span>Citas</span></div>
                     <div><strong>${currentNetworkDegree[id] || 0}</strong><span>Vínculos red</span></div>
-                    <div><strong>${n.coupling || 0}</strong><span>Vínculos total</span></div>
+                    <div><strong>${Number(n.coupling) || 0}</strong><span>Vínculos total</span></div>
                 </div>
                 ${linkHtml}`;
             panel.classList.add('active');

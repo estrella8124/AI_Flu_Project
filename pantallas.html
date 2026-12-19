@@ -107,7 +107,8 @@ const desdeOrigen = () => {
 };
 const base = (() => { const b = url(qs.get("base")) || desdeOrigen() || BASE_URL; return b.endsWith("/") ? b : b + "/"; })();
 /* ?api= de los QR: solo https://….trycloudflare.com o https://….workers.dev (misma validación que exportar_pantallas.py --api).
-   Ojo: la web (assets/js/api_stand.js) solo acepta en ?api= el Worker institucional; otros servidores se configuran en #config. */
+   Ojo: la web (assets/js/api_stand.js) solo acepta en ?api= el Worker institucional; NO pongas un túnel (trycloudflare)
+   en los QR: otros servidores se configuran en cada móvil desde #config. */
 const ETQ = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 const HOST_API = new RegExp(`^(?:${ETQ}\\.trycloudflare\\.com|(?:${ETQ}\\.){1,2}workers\\.dev)$`);
 const apiTunel = (u) => { try { const x = new URL(u); return x.protocol === "https:" && !x.username && !x.password && HOST_API.test(x.hostname) ? x.origin : ""; } catch (e) { return ""; } };

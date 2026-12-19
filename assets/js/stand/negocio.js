@@ -159,6 +159,7 @@
      Cada cambio la sube e invalida el jurado; las respuestas y la ficha solo valen para su revisión. */
   const S = { lat: null, lon: null, cat: "cafeteria", ov: null, res: null, lugar: {}, shocks: {}, tipo: null, ia: null, iaRev: -1, iaOrigen: "", consulta: 0, rev: 0, ajuste: null };
   let mapa = null, capa = null, DIST = null, ANILLOS = null, OFF = null;
+  let dibujarFlujo = null;              // último gráfico #n-flujo (se redibuja al girar el móvil o mostrar la vista)
 
   function invalidar(motivo = "") {
     S.rev++;
@@ -299,7 +300,7 @@
     invalidar(); botones(false);
     $("#n-ia-modo").textContent = "";
     ["#n-sat", "#n-kpis", "#n-lista"].forEach((id) => { $(id).innerHTML = ""; });
-    const cv = $("#n-flujo"); if (cv && cv.getContext) cv.getContext("2d").clearRect(0, 0, cv.width, cv.height);
+    dibujarFlujo = null; const cv = $("#n-flujo"); if (cv && cv.getContext) cv.getContext("2d").clearRect(0, 0, cv.width, cv.height);
     dibujarPunto(lat, lon, centrar);
     $("#n-estado").innerHTML = C.badge("cargando", "Consultando OpenStreetMap (Overpass): suele tardar 5–30 s…") + (S.tipo ? "" : C.badge("cargando", "BCE…"));
     const [ov, lugar] = await Promise.all([overpass(lat, lon, S.cat).catch((e) => ({ error: e })), lugarDe(lat, lon)]);
@@ -371,9 +372,10 @@
       [eur(eco.beneficioMes), "Resultado mensual en régimen"],
     ].map(([v, t]) => `<div class="kpi"><b>${v}</b><span>${t}</span></div>`).join("");
     const etiquetas = eco.flujo.map((_, i) => "m" + (i + 1));
-    C.lineas($("#n-flujo"), { etiquetas, cero: true, yfmt: (v) => num(v / 1000) + "k", series: [
+    dibujarFlujo = () => C.lineas($("#n-flujo"), { etiquetas, cero: true, yfmt: (v) => num(v / 1000) + "k", series: [
       { nombre: "Posición neta (caja − deuda)", color: "#ffd23f", datos: eco.flujo, ancho: 3 },
       { nombre: "Con los 3 shocks", color: "#ff5d73", datos: estres.flujo, ancho: 1.6, guiones: [6, 4] }] });
+    dibujarFlujo();
     $("#n-lista").innerHTML = c.usarTotal ? `<li>Para «otro» contamos todos los comercios del entorno (${res.total}).</li>`
       : res.comp.slice(0, 12).map((x) => `<li>${escH(x.nombre)} · <b>${x.d} m</b></li>`).join("") || `<li>Ningún ${escH(c.nombre.toLowerCase())} en ${RADIO} m según OpenStreetMap.</li>`;
     botones(true);
@@ -439,6 +441,11 @@
     $("#n-cat").addEventListener("change", () => { S.cat = $("#n-cat").value; invalidar("la categoría"); if (S.ov) calcular(true); else valoresPorDefecto(); });
     $("#n-shocks").addEventListener("click", (e) => { const b = e.target.closest("[data-shock]"); if (!b) return; b.classList.toggle("on"); S.shocks[b.dataset.shock] = b.classList.contains("on"); invalidar("los shocks"); calcular(false); });
     $("#n-jurado").onclick = pasarJurado;
+    let retardoResize;
+    root.addEventListener("resize", () => {
+      clearTimeout(retardoResize);
+      retardoResize = setTimeout(() => { if (dibujarFlujo) dibujarFlujo(); mapa?.invalidateSize(); }, 150);
+    });
     $("#n-pdf").onclick = () => { if (!S.res || !S.eco || !S.ov) { $("#n-ia-modo").textContent = "Primero pincha un punto del mapa."; return; } C.imprimir("Ficha de Viabilidad · AI Flu Project", ficha()); };
     $("#n-alcala").onclick = () => (mapa ? mapa.setView(ALCALA, 16) : analizar(...ALCALA));
     $("#n-madrid").onclick = () => (mapa ? mapa.setView(MADRID, 15) : analizar(...MADRID));

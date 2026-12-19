@@ -61,7 +61,8 @@
     for (const x of lista) if (x < pm2) menores++;
     return { justo, desviacionPct: (100 * (v.precio - justo)) / justo, z, veredicto: z < -1 ? VEREDICTOS[0] : z > 1 ? VEREDICTOS[2] : VEREDICTOS[1],
       percentil: lista.length ? (100 * menores) / lista.length : null, eurm2: pm2, eurm2Mediano: lista.length ? lista[Math.floor(lista.length / 2)] : null, ofertas: lista.length,
-      intervalo: [Math.exp(ln - M.sigma) * M.duan, Math.exp(ln + M.sigma) * M.duan] };
+      // intervalo coherente con el veredicto: un precio pedido dentro de exp(ln p̂ ± σ) tiene |z| ≤ 1 («En precio»)
+      intervalo: [Math.exp(ln - M.sigma), Math.exp(ln + M.sigma)] };
   }
   /* Vivienda típica de un distrito (medianas reales) para rellenar el formulario */
   function tipica(filas, d) {
@@ -70,9 +71,13 @@
   }
   /* Cuerpo «tasacion» para /api/vivienda (esquema cerrado del servidor) */
   const r2 = (x) => Math.round(x * 100) / 100;
+  const acotar = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+  /* Cotas = las del esquema cerrado del servidor (desviación −100…10.000 %, z −50…50): una tasación extrema se satura en
+     vez de provocar un 422 */
+  const COTAS = { desviacion_pct: [-100, 10000], z: [-50, 50] };
   function cuerpoTasacion(distrito, v, t, M) {
     return { distrito, m2: r2(v.m2), habitaciones: Math.round(v.hab), metro_km: r2(v.metro), anio: Math.round(v.anio), precio_pedido: Math.round(v.precio),
-      precio_justo: Math.round(t.justo), desviacion_pct: r2(t.desviacionPct), z: r2(t.z), veredicto: t.veredicto, percentil_distrito: t.percentil === null ? 0 : r2(t.percentil), r2: r2(M.r2) };
+      precio_justo: Math.round(t.justo), desviacion_pct: r2(acotar(t.desviacionPct, ...COTAS.desviacion_pct)), z: r2(acotar(t.z, ...COTAS.z)), veredicto: t.veredicto, percentil_distrito: t.percentil === null ? 0 : r2(t.percentil), r2: r2(M.r2) };
   }
-  return { ANIO_REF, regresores, cholesky, ajustar, lnEstimado, tasar, tipica, cuerpoTasacion, VEREDICTOS };
+  return { ANIO_REF, regresores, cholesky, ajustar, lnEstimado, tasar, tipica, cuerpoTasacion, VEREDICTOS, COTAS };
 });

@@ -37,7 +37,8 @@
     [/compras de activos|quantitative easing/g, -0.6, "compras de activos"],
     [/mant(ener|iene|endra|enemos|uvo) (los )?tipos|sin cambios|unchanged|hold rates/g, 0, "tipos sin cambios"],
   ];
-  const NEGACION = /\b(no|sin|not|without|nunca)\b[^.;:]{0,14}$/;
+  // «sin cambios» / «sin variación» no niegan la señal que viene detrás (describen un statu quo, no una negación)
+  const NEGACION = /\b(no|sin(?!\s+(?:cambios?|variacion(?:es)?)\b)|not|without|nunca)\b[^.;:]{0,14}$/;
   const frasesDe = (t) => String(t).split(/(?<=[.!?;:])\s+|\n+/).map((f) => f.trim()).filter((f) => f.length >= 8);
   function puntuar(frase) {
     const p = plano(frase), senales = [];

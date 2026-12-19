@@ -476,13 +476,17 @@
       <span class="small">España${s.es ? " · " + escH(s.es.periodo) : ""}${s.ref ? ` · ${escH(s.refNombre)}: ${num(s.ref.valor, 1)}` : ""}</span><br>
       ${C.badge(s.estado === "error" ? "error" : s.estado, C.ROTULO[s.estado] || s.estado)} <a href="${escH(s.url)}" target="_blank" rel="noopener">ver serie ↗</a></div>`).join("") || `<p class="mut">Sin series sugeridas.</p>`;
   }
+  function dibujarAnios() {
+    const anios = R && R.anios;
+    if (anios) C.barras($("#r-anios"), { etiquetas: anios.anios.map(String), valores: anios.valores, resaltar: (i) => anios.anios[i] >= 2024 });
+  }
   function pintar() {
     const { regs, leyes, anios } = R;
     $("#r-res").hidden = false;
     pintarKpis();
     dibujarGrafo();
     if (anios) {
-      C.barras($("#r-anios"), { etiquetas: anios.anios.map(String), valores: anios.valores, resaltar: (i) => anios.anios[i] >= 2024 });
+      dibujarAnios();
       $("#r-anios-nota").textContent = `Fuente: OpenAlex · obras que coinciden con la búsqueda por año de publicación · consultado ${fecha(R.fuentes.anios.consultado)}${R.fuentes.anios.estado === "offline" ? " (referencia offline)" : ""}.`;
     } else { $("#r-anios-nota").textContent = "OpenAlex no respondió: sin recuento por años."; }
     $("#r-lista").innerHTML = [...regs, ...leyes].map(ficha).join("") || `<p class="mut">No se encontraron fuentes. Prueba con otras palabras o con el ámbito Global.</p>`;
@@ -518,7 +522,9 @@
   const corta = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
   function dibujarGrafo() {
     if (!G) construirGrafo();
-    const cv = $("#r-grafo"), { g, W, H } = C.lienzo(cv), P = (n) => [n.x * W, n.y * H];
+    const cv = $("#r-grafo"), lz = C.lienzo(cv);
+    if (!lz) return;                                  // oculto: se redibuja en el próximo «resize»
+    const { g, W, H } = lz, P = (n) => [n.x * W, n.y * H];
     g.lineWidth = 1;
     G.E.forEach(([a, b]) => { const [x1, y1] = P(G.nodos[a]), [x2, y2] = P(G.nodos[b]); const on = G.sel != null && (a === G.sel || b === G.sel); g.strokeStyle = on ? "rgba(255,255,255,.75)" : "rgba(159,176,214,.22)"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); });
     G.nodos.forEach((n, i) => {
@@ -601,7 +607,11 @@
       C.aviso($("#r-ia-modo"), ok ? "✅ Referencias en APA 7 copiadas al portapapeles." : "No se pudo copiar: mantén pulsado para copiar manualmente.");
     };
     $("#r-bib").onclick = () => { if (R) C.descargar("referencias.bib", bibtex([...R.regs, ...R.leyes], R.series.filter((s) => s.es), R.hoy), "application/x-bibtex;charset=utf-8"); };
-    root.addEventListener("resize", () => { if (G) dibujarGrafo(); });
+    let retardoResize;
+    root.addEventListener("resize", () => {
+      if (G) dibujarGrafo();
+      clearTimeout(retardoResize); retardoResize = setTimeout(dibujarAnios, 150);   // #r-anios también (móvil girado)
+    });
     if (C.OPC.demo && !R) { $("#r-tema").value = EJEMPLOS[0].tema; analizar(); }
   }
   C.radar = iniciar;

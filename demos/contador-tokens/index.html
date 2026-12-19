@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#070a14">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧮</text></svg>">
-<link rel="stylesheet" href="styles.css?v=20261218b">
+<link rel="stylesheet" href="styles.css?v=20261219a">
 <script>
   /* Servidor del stand para el recuento exacto (POST /api/tokens). Mismo criterio que index.html:
      #config guardado en el móvil / ?api= institucional  >  API_STAND_URL  >  DEFAULT_API_STAND (Worker 24/7)  >  sin servidor.
@@ -16,9 +16,9 @@
   const API_STAND_URL = "";
   const DEFAULT_API_STAND = "https://aiflu-stand.aiflu-uah.workers.dev";
 </script>
-<script src="../../assets/js/api_stand.js?v=20261218b" defer></script>
-<script src="tokendiet.js?v=20261218b" defer></script>
-<script src="app.js?v=20261218b" defer></script>
+<script src="../../assets/js/api_stand.js?v=20261219a" defer></script>
+<script src="tokendiet.js?v=20261219a" defer></script>
+<script src="app.js?v=20261219a" defer></script>
 </head>
 <body>
 <header class="cab">
@@ -30,6 +30,7 @@
       <p>Reduce lo que envías a Gemini sin perder información, comprueba si cabe en tu plan y divídelo en partes con los mensajes listos para copiar.</p>
     </div>
   </div>
+  <em id="api-aviso" role="status" hidden></em>
   <span class="pastilla" title="Tus archivos se leen y se optimizan en este dispositivo. Solo salen de él si pides el recuento exacto."><i></i> 100 % en tu navegador</span>
 </header>
 
@@ -153,9 +154,8 @@
       <p class="ayuda aviso-priv">Al medir, el texto optimizado viaja al servidor del stand y a Google solo para contarlo; el servidor guarda únicamente el número.</p>
       <details class="byok">
         <summary>Usar mi propia clave de Google AI Studio</summary>
-        <p class="ayuda">Para textos de más de 64 KB o para contar imágenes, audio y vídeo exactos. La clave va directa de tu navegador a Google y no se envía al stand.</p>
+        <p class="ayuda">Para textos de más de 64 KB o para contar imágenes, audio y vídeo exactos. La clave va directa de tu navegador a Google, no se envía al stand y solo vive en la memoria de esta pestaña (no se guarda).</p>
         <label class="campo">Clave de la API de Gemini<input id="clave" type="password" autocomplete="off" spellcheck="false" placeholder="Pega tu clave de AI Studio"></label>
-        <label class="check"><input type="checkbox" id="recordar"> Recordar en este navegador</label>
         <label class="campo">Modelo<select id="modelo">
           <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
           <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>

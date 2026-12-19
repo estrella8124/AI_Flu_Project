@@ -78,7 +78,21 @@
   }
   function aviso(el, texto, ms = 2500) { el.textContent = texto; if (ms) setTimeout(() => { if (el.textContent === texto) el.textContent = ""; }, ms); }
   const temporizadores = {};
-  const despues = (clave, ms, fn) => { clearTimeout(temporizadores[clave]); temporizadores[clave] = setTimeout(fn, ms); };
+  const pendientes = {};
+  const despues = (clave, ms, fn) => {
+    clearTimeout(temporizadores[clave]);
+    pendientes[clave] = fn;
+    temporizadores[clave] = setTimeout(() => { delete pendientes[clave]; fn(); }, ms);
+  };
+  /* Ejecuta YA lo que espera en un temporizador (p. ej. los 120 ms tras tocar un filtro): descargar, copiar o medir
+     siempre trabaja con la selección que se ve en pantalla, nunca con la anterior */
+  function procesarPendientes() {
+    for (const clave of Object.keys(pendientes)) {
+      const fn = pendientes[clave];
+      clearTimeout(temporizadores[clave]); delete pendientes[clave];
+      try { fn(); } catch (err) { console.warn(err); }
+    }
+  }
   const extDe = (nombre) => ((/\.([^.]+)$/.exec(nombre) || [])[1] || "").toLowerCase();
   const raiz = (n) => TD.raizNombre(n);
 
@@ -255,12 +269,19 @@
     try {
       if (e.clase === "tabla") e.resultado = TD.optimizarTablas(e.nombre, e.tablas, { decimales: a.decimales, formato: a.formato, constantes: a.constantes, leyendas: a.leyendas, duplicados: a.duplicados }, e.seleccion, e.descripcion);
       else e.resultado = TD.optimizarDocumento(e.nombre, e.doc, { decimales: a.decimales, ultra: a.ultra, quitarRepetidas: a.repetidas });
-      e.partes = TD.partesDe(e.resultado, a.parte, a.repetir ? TD.preambuloDe(ctx()) : "");
+      repartir(e, a);
       e.error = "";
     } catch (err) {
       console.warn(err);
       e.resultado = null; e.partes = []; e.error = "No se pudo optimizar: " + (err.message || err);
     }
+  }
+  /* Partes según el recuento más fiable: si la medición exacta supera a la estimación, se vuelve a dividir */
+  function repartir(e, a = ajustes()) {
+    if (!e.resultado) { e.partes = []; return; }
+    const ex = exactoVigente(e) ? e.exacto.tokens : null;
+    const r = ex != null && ex > e.resultado.tokensDespues ? { ...e.resultado, tokensDespues: ex } : e.resultado;
+    e.partes = TD.partesDe(r, a.parte, a.repetir ? TD.preambuloDe(ctx()) : "");
   }
   const reprocesarTodo = () => { estado.entradas.forEach(procesar); pintarTodo(); };
   const pctAhorro = (r) => { const p = TD.ahorroPct(r); return p >= 0.05 ? "−" + nf1.format(p) + " %" : "0 %"; };
@@ -302,8 +323,12 @@
     }
     if (cargando) msg = `<span class="spin"></span> Leyendo archivos… ` + (listas.length ? msg : "");
     est.className = "estado " + clase; est.innerHTML = msg;
-    const exactos = listas.filter((e) => e.resultado && exactoVigente(e)).length, conTexto = listas.filter((e) => e.resultado).length;
-    $("#g-precision").textContent = conTexto && exactos === conTexto ? "✅ Los valores de los archivos proceden de Gemini (countTokens)." : `Estimación local con +${Math.round((TD.MARGEN - 1) * 100)} % de margen de seguridad. Para la cifra exacta, «Medir tokens exactos con Gemini».`;
+    const medidos = listas.filter((e) => e.resultado && exactoVigente(e)), conTexto = listas.filter((e) => e.resultado).length;
+    const calibrados = medidos.filter((e) => e.exacto.modo === "calibrado").length;
+    $("#g-precision").textContent = conTexto && medidos.length === conTexto
+      ? (calibrados ? `✅ Medido con Gemini (countTokens): ${medidos.length - calibrados} exacto(s) y ${calibrados} calibrado(s) con una muestra (aproximación muy cercana, no exacta).`
+        : "✅ Recuento exacto: los valores de los archivos proceden de Gemini (countTokens).")
+      : `Estimación local con +${Math.round((TD.MARGEN - 1) * 100)} % de margen de seguridad. Para la cifra exacta, «Medir tokens exactos con Gemini».`;
     $("#b-todo").hidden = listas.filter((e) => e.resultado).length < 2;
   }
 
@@ -381,6 +406,7 @@
       return h;
     }
     const st = TD.estadoAjuste(tokensDe(e), a.parte, a.contexto);
+    if (!r.archivos.length || (r.esTabla && !r.bloques.length)) return h + `<div class="alerta warn">No queda ninguna fila con los filtros y columnas elegidos: no hay nada que enviar.</div>`;
     if (!partes.length) {
       if (st === "overflow") h += `<div class="alerta bad">El archivo cabe en una parte de tu tamaño máximo, pero no en la memoria del plan junto a lo demás: revisa la memoria o reduce los datos.</div>`;
       return h + `<p class="paso">Adjunta <code>${escH(r.archivos[0][0])}</code> (o el .zip) y escribe:</p>${cajaMensaje(e, m.single)}`;
@@ -501,8 +527,11 @@
   }
   const ajustesInstr = () => { const a = ajustes(); return { cuaderno: a.cuaderno, contexto: a.contexto, parte: a.parte, fuentes: a.cuaderno ? a.fuentes : 0 }; };
   async function accionDescarga(e, tipo, boton) {
+    procesarPendientes();
     const r = e.resultado;
+    if (!r) return;
     if (tipo === "completo") {
+      if (!r.archivos.length || (r.esTabla && !r.bloques.length)) throw new Error("no queda ninguna fila con los filtros elegidos");
       if (r.archivos.length === 1) descargar(r.archivos[0][0], r.archivos[0][1], r.archivos[0][0].endsWith(".csv") ? "text/csv;charset=utf-8" : "text/plain;charset=utf-8");
       else descargar(`${raiz(r.nombre)}_tablas_gemini.zip`, await crearZip(r.archivos));
     } else if (tipo === "resumen") descargar(`${raiz(r.nombre)}_resumen.md`, r.resumenMd, "text/markdown;charset=utf-8");
@@ -517,6 +546,7 @@
     }
   }
   async function descargarTodo() {
+    procesarPendientes();
     const b = $("#b-todo"), listas = estado.entradas.filter((e) => e.resultado), datos = [], archivos = [];
     b.disabled = true;
     try {
@@ -527,7 +557,9 @@
   }
 
   /* ---------------------------------------------------------------- recuento exacto */
-  const MAX_STAND = 60000;            // bytes por petición (el Worker admite 64 KB de cuerpo JSON)
+  const MAX_STAND = 63000;            // bytes del CUERPO JSON completo (el Worker admite 64 KB; el escape JSON también cuenta)
+  const cuerpoTokens = (texto) => JSON.stringify({ texto, modelo: $("#modelo").value });
+  const cabeEnStand = (texto) => TD.bytesUtf8(cuerpoTokens(texto)) <= MAX_STAND;
   const apiBase = () => (typeof window.apiStand === "function" ? window.apiStand() : "");
   async function pedirJson(url, opciones = {}, ms = 9000) {
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
@@ -544,11 +576,13 @@
       const v = Math.min(tam, Math.floor(texto.length / 3)), medio = Math.max(0, Math.floor(texto.length / 2 - v / 2));
       m = [texto.slice(0, v), texto.slice(medio, medio + v), texto.slice(-v)].join("\n");
       tam = Math.floor(tam * 0.8);
-    } while (TD.bytesUtf8(m) > MAX_STAND && tam > 500);
+    } while (!cabeEnStand(m) && tam > 50);
     return m;
   }
   async function contarStand(api, texto) {
-    const { status, j } = await pedirJson(api + "/api/tokens", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texto, modelo: $("#modelo").value }) }, 15000);
+    if (!texto.length) return { ok: true, tokens: 0, modelo: $("#modelo").value };      // nada que contar: sin llamar al servidor
+    if (!cabeEnStand(texto)) { const e = new Error("El texto no cabe en una petición al stand (64 KB)."); e.status = 413; throw e; }
+    const { status, j } = await pedirJson(api + "/api/tokens", { method: "POST", headers: { "Content-Type": "application/json" }, body: cuerpoTokens(texto) }, 15000);
     if (status === 200 && j.ok) return j;
     if (status === 422 && Array.isArray(j.modelos) && j.modelos.length) {       // el servidor no admite ese modelo: el suyo por defecto
       const r2 = await pedirJson(api + "/api/tokens", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texto }) }, 15000);
@@ -565,27 +599,35 @@
     const listas = estado.entradas.filter((e) => e.resultado);
     const pt = [ctx().peticion, ctx().contexto].filter((x) => x.trim()).join("\n\n");
     if (!listas.length && !pt) { msg.textContent = "Añade algún archivo o escribe tu petición primero."; return; }
+    procesarPendientes();
     estado.midiendo = true; b.disabled = true; msg.innerHTML = '<span class="spin"></span> Comprobando el servidor del stand…';
     try {
       const s = await pedirJson(api + "/api/health", {}, 4000).catch(() => null);
       if (!s || s.status !== 200) throw new Error("El servidor del stand no responde: se mantiene la estimación local.");
       if (s.j.tokens_exactos === false) throw new Error("El servidor del stand no tiene ahora el contador de Gemini: usa tu propia clave.");
-      let ok = 0;
+      let ok = 0, fallos = 0, ultimo = "";
       for (const e of listas) {
         const texto = e.resultado.textoOptimizado;
         msg.innerHTML = `<span class="spin"></span> Midiendo «${escH(e.nombre)}» con Gemini…`;
-        if (TD.bytesUtf8(texto) <= MAX_STAND) {
-          const j = await contarStand(api, texto);
-          e.exacto = { tokens: j.tokens, modo: "exacto", para: texto, via: "stand", modelo: j.modelo };
-        } else {
-          const m = muestraDe(texto), j = await contarStand(api, m);
-          e.exacto = { tokens: Math.round((j.tokens / m.length) * texto.length), modo: "calibrado", para: texto, via: "stand", modelo: j.modelo, muestra: TD.bytesUtf8(m) };
+        try {                         // un archivo que falla (413, 422, 429…) no detiene a los demás
+          if (cabeEnStand(texto)) {
+            const j = await contarStand(api, texto);
+            e.exacto = { tokens: j.tokens, modo: "exacto", para: texto, via: "stand", modelo: j.modelo };
+          } else {
+            const m = muestraDe(texto), j = await contarStand(api, m);
+            e.exacto = { tokens: m.length ? Math.round((j.tokens / m.length) * texto.length) : 0, modo: "calibrado", para: texto, via: "stand", modelo: j.modelo, muestra: TD.bytesUtf8(m) };
+          }
+          if (e.resultado && e.resultado.textoOptimizado === texto) repartir(e);
+          ok++;
+        } catch (err) {
+          if (err.name === "AbortError" || err.status === 429 || err.status === 503) throw err;
+          fallos++; ultimo = err.message;
         }
-        ok++;
         pintarTodo();
       }
       if (pt) { const j = await contarStand(api, pt); estado.prompt = { exacto: j.tokens, para: pt }; }
-      msg.textContent = `✅ Medido con Gemini (countTokens) en ${ok} archivo(s)${pt ? " y tu petición" : ""}. Los textos de más de 64 KB se calibran con una muestra.`;
+      msg.textContent = fallos ? `⚠️ ${ok} archivo(s) medidos y ${fallos} con error (${ultimo}); en esos se mantiene la estimación local.`
+        : `✅ Medido con Gemini (countTokens) en ${ok} archivo(s)${pt ? " y tu petición" : ""}. Los textos de más de 64 KB se calibran con una muestra.`;
     } catch (err) {
       msg.textContent = "⚠️ " + (err.name === "AbortError" ? "El servidor tardó demasiado: se mantiene la estimación local." : err.message);
     } finally { estado.midiendo = false; b.disabled = false; pintarTodo(); }
@@ -614,8 +656,8 @@
     } catch (err) { msg.textContent = "❌ " + err.message; }
   }
   async function contarConMiClave() {
-    const msg = $("#propia-msg"), b = $("#b-propia"), modelo = encodeURIComponent($("#modelo").value);
-    guardarClave();
+    procesarPendientes();
+    const msg = $("#propia-msg"), b = $("#b-propia"), modeloSel = $("#modelo").value, modelo = encodeURIComponent(modeloSel);
     if (!$("#clave").value.trim()) { msg.textContent = "Escribe tu clave primero."; return; }
     b.disabled = true;
     let ok = 0, fallos = 0;
@@ -624,8 +666,12 @@
         msg.innerHTML = `<span class="spin"></span> Contando «${escH(e.nombre)}»…`;
         try {
           if (e.resultado) {
-            const j = await google(`/models/${modelo}:countTokens`, { contents: [{ role: "user", parts: [{ text: e.resultado.textoOptimizado }] }] });
-            e.exacto = { tokens: j.totalTokens || 0, modo: "exacto", para: e.resultado.textoOptimizado, via: "propia" };
+            const texto = e.resultado.textoOptimizado;          // capturado ANTES del await
+            const j = await google(`/models/${modelo}:countTokens`, { contents: [{ role: "user", parts: [{ text: texto }] }] });
+            // si mientras tanto cambió el texto (filtros, ajustes) o el modelo, el recuento ya no vale: se descarta
+            if (!e.resultado || e.resultado.textoOptimizado !== texto || $("#modelo").value !== modeloSel) { fallos++; e.avisoExacto = "cambió mientras se contaba"; continue; }
+            e.exacto = { tokens: j.totalTokens || 0, modo: "exacto", para: texto, via: "propia" };
+            repartir(e);
           } else if (e.media && e.archivo) {
             if (e.archivo.size > 19 * 1024 * 1024) throw new Error("más de 19 MB: se mantiene la estimación");
             const j = await google(`/models/${modelo}:countTokens`, { contents: [{ role: "user", parts: [{ inlineData: { mimeType: e.archivo.type, data: await aBase64(e.archivo) } }] }] });
@@ -640,9 +686,6 @@
       msg.textContent = fallos ? `⚠️ ${ok} contados y ${fallos} con error.` : `✅ Recuento exacto con tu clave (${ok} elemento(s)).`;
     } catch (err) { msg.textContent = "❌ " + err.message; }
     finally { b.disabled = false; pintarTodo(); }
-  }
-  function guardarClave() {
-    try { if ($("#recordar").checked) localStorage.setItem("td-clave", $("#clave").value.trim()); else localStorage.removeItem("td-clave"); } catch (e) { /* sin almacenamiento */ }
   }
 
   /* ---------------------------------------------------------------- pintado general y eventos */
@@ -665,11 +708,9 @@
     try {
       $("#peticion").value = localStorage.getItem("td-peticion") || "";
       $("#contexto").value = localStorage.getItem("td-contexto") || "";
-      const vieja = localStorage.getItem("gtc-key");             // clave guardada por la versión anterior del contador
-      if (vieja && !localStorage.getItem("td-clave")) localStorage.setItem("td-clave", vieja);
-      localStorage.removeItem("gtc-key"); localStorage.removeItem("gtc-context");
-      const clave = localStorage.getItem("td-clave");
-      if (clave) { $("#clave").value = clave; $("#recordar").checked = true; }
+      // La clave propia vive SOLO en la memoria de esta pestaña: nunca se guarda ni se migra. Se borran las que
+      // hubieran dejado versiones anteriores (td-clave, gtc-key) sin leerlas.
+      ["td-clave", "gtc-key", "gtc-context"].forEach((k) => localStorage.removeItem(k));
     } catch (e) { /* almacenamiento bloqueado: funciona igual sin guardar */ }
 
     const zona = $("#zona"), input = $("#archivo");
@@ -715,8 +756,11 @@
       if (b.dataset.quitar) return quitar(b.dataset.quitar);
       if (!e) return;
       if (b.dataset.pestana) { e.pestana = b.dataset.pestana; pintarTarjeta(e, card); $(`#tab-${e.id}-${e.pestana}`)?.focus(); }
-      else if (b.dataset.copiar !== undefined) copiar(e._copias[+b.dataset.copiar]).then((ok) => { const t = b.textContent; b.textContent = ok ? "¡Copiado!" : "No se pudo"; setTimeout(() => (b.textContent = t), 1400); });
-      else if (b.dataset.descargar) accionDescarga(e, b.dataset.descargar, b).catch((err) => alert("No se pudo descargar: " + err.message));
+      else if (b.dataset.copiar !== undefined) {
+        const i = +b.dataset.copiar;
+        procesarPendientes();                          // copia lo que se ve ahora (no la selección de hace 120 ms)
+        copiar((e._copias || [])[i] || "").then((ok) => { const t = b.textContent; b.textContent = ok ? "¡Copiado!" : "No se pudo"; setTimeout(() => (b.textContent = t), 1400); });
+      } else if (b.dataset.descargar) accionDescarga(e, b.dataset.descargar, b).catch((err) => alert("No se pudo descargar: " + err.message));
     });
     res.addEventListener("change", eventosSeleccion);
     $("#lista").addEventListener("click", (ev) => { const b = ev.target.closest("[data-quitar]"); if (b) quitar(b.dataset.quitar); });
@@ -724,7 +768,6 @@
     $("#b-exacto").addEventListener("click", medirConStand);
     $("#b-modelos").addEventListener("click", cargarModelos);
     $("#b-propia").addEventListener("click", contarConMiClave);
-    $("#recordar").addEventListener("change", guardarClave);
     $("#modelo").addEventListener("change", () => { estado.entradas.forEach((e) => { e.exacto = null; }); estado.prompt = { exacto: null, para: "" }; pintarTodo(); });
     pintarTodo();
   }

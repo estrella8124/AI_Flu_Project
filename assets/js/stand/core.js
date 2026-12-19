@@ -141,9 +141,10 @@
 
   /* ---------- caché local (localStorage, 15 min), separada por backend y versión de esquema ---------- */
   const cache = {
-    get(k) { try { const e = JSON.parse(localStorage.getItem("aiflu:" + claveCache(k, apiBase()))); if (e && Date.now() - e.t < TTL) return e; } catch (e) { /* sin almacenamiento */ } return null; },
-    set(k, v, o) {
-      const dato = JSON.stringify({ t: Date.now(), v, o }), kk = "aiflu:" + claveCache(k, apiBase());
+    // base: el backend capturado al EMPEZAR la consulta (si #config cambia la API a mitad, no se mezclan cachés)
+    get(k, base = apiBase()) { try { const e = JSON.parse(localStorage.getItem("aiflu:" + claveCache(k, base))); if (e && Date.now() - e.t < TTL) return e; } catch (e) { /* sin almacenamiento */ } return null; },
+    set(k, v, o, base = apiBase()) {
+      const dato = JSON.stringify({ t: Date.now(), v, o }), kk = "aiflu:" + claveCache(k, base);
       try { localStorage.setItem(kk, dato); } catch (e) { cache.limpiar(); try { localStorage.setItem(kk, dato); } catch (e2) { /* lleno */ } }
     },
     limpiar() { try { Object.keys(localStorage).filter((k) => k.startsWith("aiflu:")).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* nada */ } },
@@ -163,9 +164,10 @@
   /* Fuente con caché -> proxy del stand -> API directa. Devuelve {datos, estado: vivo|cache, origen, consultado} */
   async function fuente({ clave, proxy, directo, opciones = {}, validar }) {
     if (OPC.offline) throw new Error("modo offline forzado (?offline=1)");
-    const c = cache.get(clave);
+    const base = apiBase();               // una sola lectura: la misma API para leer, pedir y guardar
+    const c = cache.get(clave, base);
     if (c) return { datos: c.v, estado: "cache", origen: c.o || "", consultado: new Date(c.t) };
-    const api = apiBase(), intentos = [];
+    const api = base, intentos = [];
     if (api && proxy) intentos.push(["stand", api + proxy]);
     if (directo) intentos.push(["directo", directo]);
     let error = new Error("sin fuente");
@@ -174,7 +176,7 @@
         const tope = origen === "stand" ? TIEMPO_PROXY_MS : TIEMPO_DIRECTO_MS;
         const datos = await pedir(url, { ...opciones, timeout: Math.min(tope, opciones.timeout || tope) });
         if (validar) validar(datos);
-        cache.set(clave, datos, origen);
+        cache.set(clave, datos, origen, base);
         return { datos, estado: "vivo", origen, consultado: new Date() };
       } catch (e) {
         error = e;
@@ -276,7 +278,10 @@
   const origenIA = (j) => `🤖 IA del stand · ${escH(j.proveedor)} (${escH(j.modelo)}) · ${num(j.ms / 1000, 1)} s`;
 
   /* ---------- gráficos en canvas ---------- */
+  /* null si el <canvas> está en la página pero oculto (ancho 0, p. ej. en otra pestaña): NO se dibuja a 600 px
+     deformado; se redibuja en el «resize» que se dispara al mostrarlo */
   function lienzo(cv, ancho, alto) {
+    if (cv && cv.isConnected && !cv.clientWidth) return null;
     const dpr = root.devicePixelRatio || 1, W = cv.clientWidth || ancho || 600, H = cv.clientHeight || alto || 260;
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
@@ -286,7 +291,9 @@
   const MUT = "#9fb0d6", LINEA = "#24304f";
   /* lineas(cv, {etiquetas, series:[{nombre,color,datos,ancho,guiones}], bandas:[{lo,hi,color}], yfmt, cero, cursor}) */
   function lineas(cv, o) {
-    const { g, W, H } = lienzo(cv, o.ancho, o.alto), L = 56, R = 12, T = 30, B = 26, n = o.etiquetas.length;
+    const lz = lienzo(cv, o.ancho, o.alto);
+    if (!lz) return;
+    const { g, W, H } = lz, L = 56, R = 12, T = 30, B = 26, n = o.etiquetas.length;
     const MUT = o.claro ? "#555" : "#9fb0d6", LINEA = o.claro ? "#d9dde8" : "#24304f", TXT = o.claro ? "#111" : "#dfe6ff";
     if (o.claro) { g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); }
     const vals = [];
@@ -347,7 +354,9 @@
     cv.addEventListener("pointerleave", () => dibujar(null));
   }
   function barras(cv, { etiquetas, valores, color = "#38e1ff", yfmt = (v) => num(v), resaltar }) {
-    const { g, W, H } = lienzo(cv), L = 46, R = 10, T = 14, B = 26, n = valores.length;
+    const lz = lienzo(cv);
+    if (!lz) return;
+    const { g, W, H } = lz, L = 46, R = 10, T = 14, B = 26, n = valores.length;
     const max = Math.max(1, ...valores), st = paso(max / 4), hi = Math.ceil(max / st) * st, Y = (v) => T + ((hi - v) * (H - T - B)) / hi;
     g.font = "11px system-ui";
     for (let v = 0; v <= hi + st / 2; v += st) { g.strokeStyle = LINEA; g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - R, Y(v)); g.stroke(); g.fillStyle = MUT; g.textAlign = "right"; g.fillText(yfmt(v), L - 6, Y(v) + 4); }

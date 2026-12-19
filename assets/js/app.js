@@ -25,6 +25,7 @@ function load(src) {
 
 /* ---------- gráfico de líneas en canvas ---------- */
 function chart(cv, o) {
+  if (cv.isConnected && !cv.clientWidth) return;     // oculto (otra pestaña): nada de dibujarlo deformado a 600 px
   const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 600, H = cv.clientHeight || 260;
   cv.width = W * dpr; cv.height = H * dpr;
   const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
@@ -98,7 +99,7 @@ const onResize = (fn) => { let t; window.addEventListener("resize", () => { clea
    ROUTER: #inicio, #futuro, #radar-tfg, #negocio (experiencias en vivo), #p1..#p6 (anclas de los QR),
    #pN/sim (pestaña de simulación), #proyectos / #mas / #en-vivo (bloques de la portada) y #config (panel del stand)
    ===================================================================== */
-const ASSET_V = "20261218b";
+const ASSET_V = "20261219a";
 const inits = {}, simInits = {}, done = new Set();
 const VISTAS = /^(p[1-6]|futuro|radar-tfg|negocio)$/, ANCLAS = new Set(["mas", "proyectos", "en-vivo"]);
 function route() {
@@ -117,6 +118,8 @@ function mostrar(id, v = id) {
   $$("section.view").forEach((s) => s.classList.toggle("on", s.id === "v-" + id));
   const nav = /^p[1-6]$/.test(id) || v === "proyectos" || v === "mas" ? "proyectos" : id;
   $$("nav.bottom a").forEach((a) => a.classList.toggle("on", a.dataset.v === nav));
+  // los <canvas> de la vista recién mostrada se redibujan con su ancho real (móvil)
+  requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
 }
 function chipsProyectos(id) {
   const sec = $("#v-" + id);
@@ -157,8 +160,8 @@ function selectTab(sec, t) {
   $$(".tabs button", sec).forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === t));
   $$(".panel", sec).forEach((p) => p.classList.toggle("on", p.dataset.panel === t));
   const id = sec.id.slice(2), key = id + "-" + t;
-  // Si se entró directo por #pN/sim, los <canvas> de «resultados» se dibujaron ocultos (ancho 0): se redibujan al mostrarlos
-  if (t === "res") requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+  // Los <canvas> de la pestaña oculta no se dibujan (ancho 0): al mostrar «res» o «sim» se redibujan con su ancho real
+  requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
   if (t === "sim" && !done.has(key)) {
     done.add(key);
     (inits[id] && done.has(id) ? Promise.resolve() : Promise.resolve()).then(() => simInits[id] && simInits[id]().catch(err));
@@ -247,9 +250,12 @@ simInits.p1 = async () => {
   /* ---------- analizador de titulares: /api/multimodal con la regla de los 6 s y respaldo léxico */
   const caja = $("#p1-resultado"), texto = $("#p1-texto");
   $("#p1-ejemplos").innerHTML = M.EJEMPLOS.map((e) => `<button type="button" class="s-chip" data-ej="${e.id}" title="${esc(e.fuente)}">${esc(e.etiqueta)}</button>`).join("");
-  $("#p1-ejemplos").onclick = (e) => { const b = e.target.closest("[data-ej]"); if (!b) return; const ej = M.EJEMPLOS.find((x) => x.id === b.dataset.ej); texto.value = ej.texto; texto.dataset.fuente = ej.fuente; contar(); };
+  let ronda = 0;
+  // Nueva ronda: una respuesta de la IA que llegue tarde ya no corresponde a lo que hay en pantalla y se descarta
+  const nuevaRonda = () => { ronda++; $("#p1-analizar").disabled = false; };
+  $("#p1-ejemplos").onclick = (e) => { const b = e.target.closest("[data-ej]"); if (!b) return; const ej = M.EJEMPLOS.find((x) => x.id === b.dataset.ej); nuevaRonda(); texto.value = ej.texto; texto.dataset.fuente = ej.fuente; contar(); };
   const contar = () => { $("#p1-cuenta").textContent = `${texto.value.length}/600`; };
-  texto.addEventListener("input", () => { delete texto.dataset.fuente; contar(); });
+  texto.addEventListener("input", () => { nuevaRonda(); delete texto.dataset.fuente; contar(); });
   function pintarAplicado() {
     const el = $("#p1-aplicado");
     if (el && efecto) el.innerHTML = `Aplicado al Monte Carlo: μ ${fmt(efecto.base.mu * 100, 1)} % → <b>${fmt(efecto.aplicado.mu * 100, 1)} %</b> · σ ${fmt(efecto.base.sig * 100, 1)} % → <b>${fmt(efecto.aplicado.sig * 100, 1)} %</b> · λ ${fmt(efecto.base.lam, 2)} → <b>${fmt(efecto.aplicado.lam, 2)}</b>`;
@@ -269,10 +275,9 @@ simInits.p1 = async () => {
       `<p class="small" id="p1-aplicado"></p><div class="row"><button type="button" class="btn alt" id="p1-quitar">Quitar el efecto del titular</button></div>` +
       `<p class="s-origen">${origen}${fuenteEj ? ` · Texto: ${esc(fuenteEj)}` : ""}</p></div>`;
     efecto = { s };
-    $("#p1-quitar").onclick = () => { efecto = null; caja.innerHTML = ""; run(); };
+    $("#p1-quitar").onclick = () => { nuevaRonda(); efecto = null; caja.innerHTML = ""; run(); };
     run();
   }
-  let ronda = 0;
   $("#p1-analizar").onclick = async () => {
     const t = texto.value.trim(), yo = ++ronda, fuenteEj = texto.dataset.fuente || "";
     if (t.length < 10) { caja.innerHTML = `<p class="note">Escribe o pega al menos 10 caracteres (o elige un ejemplo real).</p>`; return; }
@@ -346,8 +351,10 @@ simInits.p2 = async () => {
   /* ---------- Leontief (cuello de botella) + Becker (brecha salarial) con el capital útil 2026–2031 */
   await load(`assets/js/proyectos/uah_sim.js?v=${ASSET_V}`);
   const SU = window.SIM_UAH, NOMBRE = { capital: "Capital (ladrillo y equipos)", curricular: "Relevancia curricular", evaluacion: "Exigencia evaluadora" };
+  // invInforme: la inversión sigue la senda EXACTA del informe (inversion: null) hasta que alguien mueve su deslizador
+  let invInforme = true, aplicando = false;
   const corte = () => {
-    const m = SU.modelo({ inversion: +$("#s2inv").value, delta: +$("#s2dep").value, mantenimiento: +$("#s2man").value, relevancia: +$("#s2rel").value, exigencia: +$("#s2exi").value });
+    const m = SU.modelo({ inversion: invInforme ? null : +$("#s2inv").value, delta: +$("#s2dep").value, mantenimiento: +$("#s2man").value, relevancia: +$("#s2rel").value, exigencia: +$("#s2exi").value });
     const vals = Object.values(m.techos), max = Math.max(1, ...vals.map(Math.abs));
     $("#p2-leontief").innerHTML = `<div class="p2-caja"><b>ΔY = min(α·ΔK, β·ΔI<sub>doc</sub>, γ·ΔD<sub>eval</sub>) = ${m.dY >= 0 ? "+" : ""}${eur(Math.round(m.dY))}/año</b>` +
       Object.entries(m.techos).map(([k, v]) => `<div class="p2-techo${k === m.limitante ? " limita" : ""}"><span>${NOMBRE[k]}${k === m.limitante ? " · <b>LIMITANTE</b>" : ""}</span>` +
@@ -357,7 +364,7 @@ simInits.p2 = async () => {
           "Los tres factores están equilibrados: mejorar uno solo apenas cambia el resultado."}</p>` +
       `<p class="small mut">ΔK = ${m.dCapital >= 0 ? "+" : ""}${fmt(m.dCapital, 1)} puntos de capital útil (2031 frente a 2025) · gasto rígido en 2031: ${fmt(m.serie.at(-1).rigido, 1)} M€.</p></div>`;
     const pctUAH = (100 * m.salario) / Math.max(m.salario, SU.DATOS.salarioUC3M);
-    $("#p2-becker").innerHTML = `<div class="p2-caja"><b>Salario inicial ADE-UAH: ${eur(Math.round(m.salario))}</b>` +
+    $("#p2-becker").innerHTML = `<div class="p2-caja"><b>Base media de cotización a 4 años ADE-UAH (aproximación salarial): ${eur(Math.round(m.salario))}</b>` +
       `<div class="p2-sal"><span>UAH</span><i style="width:${pctUAH}%"></i><em>${eur(Math.round(m.salario))}</em></div>` +
       `<div class="p2-sal uc3m"><span>UC3M</span><i style="width:${(100 * SU.DATOS.salarioUC3M) / Math.max(m.salario, SU.DATOS.salarioUC3M)}%"></i><em>${eur(SU.DATOS.salarioUC3M)}</em></div>` +
       `<p class="small">${m.brecha > 0 ? `Brecha frente a la UC3M: <b>${eur(Math.round(m.brecha))}</b> (cerrada al ${fmt(Math.max(0, m.cierrePct), 0)} %).` : `La UAH supera a la UC3M en <b>${eur(Math.round(-m.brecha))}</b>.`} ` +
@@ -367,17 +374,32 @@ simInits.p2 = async () => {
       { name: "Plan del informe", color: COL.mut, data: m.plan.map((x) => x.K), dash: [5, 4], width: 2 }] });
   };
   const todo = () => { run(); corte(); };
+  const limpiarEscenario = () => { $$("#p2-escenarios button").forEach((x) => x.classList.remove("on")); $("#p2-escenario-ayuda").textContent = ""; };
+  // antes que sliders(): el estado se actualiza antes de recalcular
+  ["s2inv", "s2dep", "s2man", "s2rel", "s2exi"].forEach((id) => $("#" + id).addEventListener("input", () => {
+    if (aplicando) return;
+    if (id === "s2inv") invInforme = false;
+    limpiarEscenario();                                   // ya no es el escenario que estaba marcado
+  }));
+  const poner = (pares, informe) => {
+    aplicando = true;
+    try {
+      invInforme = informe;
+      pares.forEach(([id, v]) => { $("#" + id).value = v; $("#" + id).dispatchEvent(new Event("input")); });
+    } finally { aplicando = false; }
+  };
   sliders([["s2inv", "o2inv", (v) => fmt(v) + " M€"], ["s2dep", "o2dep", (v) => fmt(v, 1) + " %"], ["s2man", "o2man", (v) => fmt(v, 1) + " %"],
     ["s2rel", "o2rel", (v) => v + " % de créditos"], ["s2exi", "o2exi", (v) => String(v)]], todo);
   $("#p2-escenarios").innerHTML = Object.entries(SU.ESCENARIOS).map(([k, e]) => `<button type="button" class="s-chip" data-esc="${k}" title="${esc(e.ayuda)}">${esc(e.etiqueta)}</button>`).join("");
   $("#p2-escenarios").onclick = (ev) => {
     const b = ev.target.closest("[data-esc]"); if (!b) return;
     const e = SU.ESCENARIOS[b.dataset.esc];
-    [["s2inv", e.inversion], ["s2dep", e.delta], ["s2man", e.mantenimiento], ["s2rel", e.relevancia], ["s2exi", e.exigencia]].forEach(([id, v]) => { $("#" + id).value = v; $("#" + id).dispatchEvent(new Event("input")); });
+    poner([["s2inv", e.inversion === null ? 35 : e.inversion], ["s2dep", e.delta], ["s2man", e.mantenimiento], ["s2rel", e.relevancia], ["s2exi", e.exigencia]], e.inversion === null);
     $$("#p2-escenarios button").forEach((x) => x.classList.toggle("on", x === b));
     $("#p2-escenario-ayuda").textContent = `${e.etiqueta}: ${e.ayuda}`;
   };
-  $("#b2reset").onclick = () => { [["s2inv", 35], ["s2dep", 8.5], ["s2man", 6], ["s2rel", 15], ["s2exi", 35]].forEach(([id, v]) => { $("#" + id).value = v; $("#" + id).dispatchEvent(new Event("input")); }); };
+  // ↺ Valores del informe: senda exacta [26,92, 31, 34, 35, 35, 35] y ningún escenario marcado
+  $("#b2reset").onclick = () => { poner([["s2inv", 35], ["s2dep", 8.5], ["s2man", 6], ["s2rel", 15], ["s2exi", 35]], true); limpiarEscenario(); todo(); };
   todo(); onResize(todo);
 };
 
@@ -412,15 +434,18 @@ simInits.p3 = async () => {
   $("#mapWrap").addEventListener("click", (e) => { const p = e.target.closest("path"); if (!p) return; sel.value = sel.value === p.dataset.i ? "-1" : p.dataset.i; run(); });
   sel.addEventListener("change", () => run());
   const rentaMedia = median(DI.renta.map((r) => r[0]).filter(Boolean));
-  let last = null, revFiltros = 0;   // revisión de los filtros: un dictamen solo vale para los filtros con que se pidió
+  let last = null, revFiltros = 0, nDictamen = 0;   // un dictamen solo vale para los filtros (y la petición) con que se pidió
+  function invalidarDictamen(motivo) {
+    revFiltros++;
+    const box = $("#d3");
+    if (!box.hidden) { box.hidden = true; box.textContent = ""; $("#p3iaModo").textContent = modoIA() + ` Has cambiado ${motivo}: vuelve a pedir el dictamen.`; }
+  }
   function filtrar() {
     const d = +sel.value, pre = +$("#s3pre").value, a = +$("#s3min").value, b = Math.max(a, +$("#s3max").value);
     return { d, pre, a, b, m: F.filter((f) => f[5] <= pre && f[3] >= a && f[3] <= b && (d < 0 || f[0] === d)) };
   }
   function run() {
-    revFiltros++;
-    const box = $("#d3");
-    if (!box.hidden) { box.hidden = true; box.textContent = ""; $("#p3iaModo").textContent = modoIA() + " Has cambiado los filtros: vuelve a pedir el dictamen."; }
+    invalidarDictamen("los filtros");
     const { d, pre, a, b, m } = filtrar();
     // coropletas: €/m² mediano de lo que encaja (gris si no hay oferta)
     const by = DI.nombres.map(() => []);
@@ -485,7 +510,8 @@ simInits.p3 = async () => {
   }
   /* Dictamen de la búsqueda (datos) o de una tasación concreta (datos + tasacion), con la regla de los 6 s */
   async function dictamen(datos, btn) {
-    const box = $("#d3"), yo = revFiltros, API = apiP3();
+    const box = $("#d3"), yo = revFiltros, n = ++nDictamen, API = apiP3();
+    const vigente = () => yo === revFiltros && n === nDictamen;    // ni filtros nuevos ni una petición más reciente
     $("#p3iaModo").textContent = modoIA();
     box.hidden = false;
     if (!datos || (!datos.n && !datos.tasacion)) { box.textContent = dictamenLocal(datos); return; }   // 0 viviendas: se resuelve aquí, sin IA
@@ -497,14 +523,14 @@ simInits.p3 = async () => {
     try {
       const r = await Promise.race([ia, new Promise((ok) => { tc = setTimeout(() => ok(LENTO), 6000); })]);
       clearTimeout(tc);
-      if (yo !== revFiltros) return;                  // filtros cambiados mientras se esperaba: respuesta obsoleta
+      if (!vigente()) return;                         // filtros cambiados o petición más nueva: respuesta obsoleta
       if (r !== LENTO) { box.textContent = r.txt || (r.nota ? r.nota + "\n\n" : "") + dictamenLocal(datos); return; }
       box.textContent = "⚡ La IA tarda más de 6 s: aquí tienes el dictamen local (si la IA responde, aparecerá aquí).\n\n" + dictamenLocal(datos);
       btn.disabled = false;
       const tarde = await ia;
-      if (yo !== revFiltros || box.hidden) return;
+      if (!vigente() || box.hidden) return;
       if (tarde.txt) box.textContent = tarde.txt + "\n\n(llegó después del dictamen local)";
-    } finally { btn.disabled = false; }
+    } finally { if (n === nDictamen) btn.disabled = false; }
   }
   $("#b3ia").onclick = () => dictamen(last, $("#b3ia"));
 
@@ -521,8 +547,10 @@ simInits.p3 = async () => {
   }
   function tasar() {
     const v = { d: +tsel.value, m2: +$("#t3m2").value, hab: +$("#t3hab").value, metro: +$("#t3metro").value, anio: +$("#t3anio").value, precio: +$("#t3precio").value };
-    if (!(v.m2 >= 15 && v.m2 <= 1000 && v.precio >= 10000 && v.anio >= 1800 && v.anio <= 2026 && v.hab >= 0 && v.metro >= 0)) {
-      tasacion = null; $("#t3res").innerHTML = `<p class="note">Completa los datos: superficie de 15 a 1.000 m², año entre 1800 y 2026 y un precio pedido.</p>`; return;
+    // cotas superiores = las que acepta el servidor (m² ≤ 5.000, hab. ≤ 30, metro ≤ 100 km, precio ≤ 100 M€)
+    if (!(v.m2 >= 15 && v.m2 <= 1000 && v.precio >= 10000 && v.precio <= 100_000_000 && v.anio >= 1800 && v.anio <= 2026
+      && v.hab >= 0 && v.hab <= 30 && v.metro >= 0 && v.metro <= 100)) {
+      tasacion = null; $("#t3res").innerHTML = `<p class="note">Completa los datos: superficie de 15 a 1.000 m², hasta 30 habitaciones, metro a menos de 100 km, año entre 1800 y 2026 y un precio pedido (máx. 100 M€).</p>`; return;
     }
     const t = H.tasar(modelo, v), clase = t.veredicto === "Sobrevalorado" ? "bad" : t.veredicto === "Infravalorado" ? "ok" : "mid", nombre = DI.nombres[v.d];
     tasacion = H.cuerpoTasacion(nombre, v, t, modelo);
@@ -533,10 +561,12 @@ simInits.p3 = async () => {
       (t.percentil === null ? "" : `<div class="p3-pos"><span>Más barato</span><div><i style="left:${t.percentil}%"></i></div><span>Más caro</span></div><p class="small">Por €/m², esta vivienda está por encima del <b>${fmt(t.percentil, 0)} %</b> de las ${fmt(t.ofertas)} ofertas reales de ${esc(nombre)}.</p>`) +
       `<p class="small mut">Modelo hedónico MCO con ${fmt(modelo.n)} viviendas y ${modelo.k} parámetros: R² = ${fmt(modelo.r2, 3)}, σ = ${fmt(modelo.sigma, 3)} en logaritmos; corrección de Duan ×${fmt(modelo.duan, 3)}.</p>`;
   }
-  tsel.addEventListener("change", rellenarTipica);
-  campos.forEach(([id]) => $("#" + id).addEventListener("input", () => { clearTimeout(tasar._t); tasar._t = setTimeout(tasar, 150); }));
-  $("#b3tipica").onclick = rellenarTipica;
-  $("#b3iaTas").onclick = () => { if (!tasacion) tasar(); if (tasacion) dictamen({ ...(last || {}), tasacion }, $("#b3iaTas")); };
+  // cualquier cambio del tasador deja obsoleto el dictamen que se ve (y el que esté en camino)
+  tsel.addEventListener("change", () => { invalidarDictamen("la vivienda que tasas"); rellenarTipica(); });
+  campos.forEach(([id]) => $("#" + id).addEventListener("input", () => { invalidarDictamen("la vivienda que tasas"); clearTimeout(tasar._t); tasar._t = setTimeout(tasar, 150); }));
+  $("#b3tipica").onclick = () => { invalidarDictamen("la vivienda que tasas"); rellenarTipica(); };
+  // la tasación se recalcula YA (sin esperar los 150 ms) con lo que hay escrito al pulsar
+  $("#b3iaTas").onclick = () => { clearTimeout(tasar._t); tasar(); if (tasacion) dictamen({ ...(last || {}), tasacion }, $("#b3iaTas")); };
   run();
   rellenarTipica();
 };
@@ -594,7 +624,8 @@ simInits.p4 = async () => {
   const wrap = (x) => (mode === "h" ? Math.min(1, Math.max(0, x)) : (x + 1) % 1);
   // Con precio de reserva y calidad (abm_sim.js): −1 = el bañista no compra (camina demasiado para lo que vale el helado)
   function owner(x, pos) { return A.eleccion(x, pos, opciones()); }
-  function shares(pos) { const s = pos.map(() => 0); cons.forEach((x) => { const o = owner(x, pos); if (o >= 0) s[o]++; }); return s; }
+  // empate exacto (dos carritos en el mismo sitio): el bañista se reparte a partes iguales
+  function shares(pos) { const s = pos.map(() => 0); cons.forEach((x) => { const l = A.empatados(x, pos, opciones()); l.forEach((o) => { s[o] += 1 / l.length; }); }); return s; }
   function step() {
     if (carts.length < 2) return false;
     let moved = false;
@@ -646,7 +677,7 @@ simInits.p4 = async () => {
     $("#st4").innerHTML = carts.length < 2 ? "Añade al menos <b>2 carritos</b> tocando el dibujo." :
       `Paso ${steps} · ${stable ? "<b style='color:#3ddc97'>Equilibrio: ningún carrito gana moviéndose</b>" : "los carritos buscan más clientes…"}` +
       (mode === "h" && carts.length === 2 ? " · Óptimo social: ¼ y ¾" : "") +
-      (mode === "s" && stable ? " · En Salop, sin precios, cualquier punto entre tus dos vecinos da la misma cuota." : "");
+      (mode === "s" && stable && dist === "u" ? " · En Salop, sin precios y con bañistas repartidos uniformemente, cualquier punto entre tus dos vecinos da la misma cuota." : "");
     extras(pos);
   }
   /* Métricas en vivo + tarjetas de Salop (costes fijos) y Cournot */
@@ -663,7 +694,8 @@ simInits.p4 = async () => {
       `<div class="kpi"><b>${S.nO}</b><span>Óptimo social (n° = ½·√(t/F) = ${fmt(S.nOptimo, 2)})</span></div>` +
       `<div class="kpi"><b>${fmt(S.precio, 2)} €</b><span>Precio de equilibrio c + t/n</span></div><div class="kpi"><b>${fmt(S.perdida, 3)}</b><span>Pérdida de bienestar (costes de más)</span></div></div>` +
       `<p class="small mut">Con libre entrada entran carritos hasta que el beneficio t/n² − F llega a cero: el mercado acaba con el doble de carritos de los que minimizan costes fijos + transporte (F·n + t/4n).</p>`;
-    $("#b4libre").textContent = S.nL > 8 ? `Colocar 8 carritos (con libre entrada serían ${S.nL}; el paseo dibuja 8 como máximo)` : `Colocar los ${S.nL} carritos de libre entrada`;
+    $("#b4libre").textContent = S.nL > 8 ? `Colocar 8 carritos (con libre entrada serían ${S.nL}; el paseo dibuja 8 como máximo)`
+      : S.nL === 1 ? "Colocar el único carrito de libre entrada" : `Colocar los ${S.nL} carritos de libre entrada`;
     const n = Math.max(1, pos.length), Cn = A.cournot({ n, v: o.v, c: COSTE_MG, N: NC }), Mo = A.cournot({ n: 1, v: o.v, c: COSTE_MG, N: NC });
     $("#r4cournot").innerHTML = `<div style="overflow-x:auto"><table><tr><th></th><th>Precio</th><th>Bañistas servidos</th><th>Beneficio por carrito</th></tr>` +
       `<tr><td>Este ABM (precio fijo, compiten en ubicación)</td><td class="n">${fmt(PRECIO, 2)} €</td><td class="n">${fmt(NC - m.perdidos)}</td><td class="n">${fmt(pos.length ? ((PRECIO - COSTE_MG) * (NC - m.perdidos)) / n : 0)} €</td></tr>` +
@@ -798,7 +830,7 @@ simInits.p6 = async () => {
     const e3 = `<h4><span class="m6-nivel">Nivel 3</span> Revisor Senior + Socio de Calidad / RRHH · bottom-up y controles duros</h4>` +
       `<p><span class="pill ${ctrl[0]}">${esc(ctrl[1])}</span> <span class="small">Rigor <b>${fmt(a.rigor, 1)}/10</b> · estructura ${a.estructura_ok ? "completa ✅" : "incompleta ⚠️"}</span></p>` +
       `<div class="kpis"><div class="kpi"><b>${a.verificadas.length}</b><span>Citas con DOI verificado</span></div><div class="kpi"><b>${a.no_verificadas.length}</b><span>Citas sin verificar</span></div>` +
-      `<div class="kpi"><b>${a.citas_inventadas_bloqueadas}</b><span>Citas inventadas bloqueadas</span></div><div class="kpi"><b>${(a.no_detectadas || []).length}</b><span>Citas inventadas NO detectadas</span></div></div>` +
+      `<div class="kpi"><b>${Number(a.citas_inventadas_bloqueadas) || 0}</b><span>Citas inventadas bloqueadas</span></div><div class="kpi"><b>${(a.no_detectadas || []).length}</b><span>Citas inventadas NO detectadas</span></div></div>` +
       (a.rechazadas.length ? `<p class="small">🚫 Bloqueadas por no estar en la lista: ${a.rechazadas.map((x) => `<code>${esc(x)}</code>`).join(", ")}</p>` : "") +
       ((a.no_detectadas || []).length ? `<p class="small">⚠️ Sin control duro, estas citas llegan a la entrega: ${a.no_detectadas.map((x) => `<code>${esc(x)}</code>`).join(", ")}</p>` : "") +
       (a.areas_sin_cita.length ? `<p class="small">Áreas sin ninguna cita verificada: ${a.areas_sin_cita.map((x) => esc(NOMBRE_AREA[x] || x)).join(", ")}</p>` : "") +
@@ -823,14 +855,15 @@ simInits.p6 = async () => {
   async function pintar(cfg, res, info) {
     const yo = ++pintura, cont = $("#m6-traza");
     const origen = info.ia ? `🤖 IA del stand · ${esc(info.ia.proveedor)} (${esc(info.ia.modelo)}) · ${fmt((info.ia.ms || 0) / 1000, 1)} s · auditada por el servidor${info.tarde ? " · llegó después y sustituyó al respaldo" : ""}`
-      : esc((ST.RESPALDO && ST.RESPALDO[info.respaldo]) || "⚙️ Respaldo determinista con las mismas reglas que el servidor.");
+      : esc(info.texto || (ST.RESPALDO && ST.RESPALDO[info.respaldo]) || "⚙️ Respaldo determinista con las mismas reglas que el servidor.");
     defensa = res.tribunal.map(() => null);
     cont.innerHTML = `<p class="s-origen">${origen}</p>`;
     const piezas = etapas(cfg, res);
     for (let i = 0; i < piezas.length; i++) {
       if (yo !== pintura) return;
       cont.insertAdjacentHTML("beforeend", `<section class="m6-etapa">${piezas[i]}</section>`);
-      if (!lento && !info.tarde) await new Promise((ok) => setTimeout(ok, 260));
+      // respaldo tras vencer los 6 s o movimiento reducido: las 5 fases de golpe (el usuario ya ha esperado)
+      if (!lento && !info.tarde && !info.inmediato) await new Promise((ok) => setTimeout(ok, 260));
     }
   }
   $("#m6-traza").addEventListener("click", (e) => {
@@ -855,11 +888,17 @@ simInits.p6 = async () => {
       pintarFuentes(F);
       $("#m6-traza").innerHTML = `<p class="s-origen">⏳ Niveles 2 a 4: analistas, revisores y auditores trabajando…</p>`;
       const det = S.simular(cfg);
+      // Control duro apagado: simulación didáctica determinista en el móvil. El servidor SIEMPRE audita las citas, así
+      // que no se le pide (evita mostrar «apagado» y a la vez «citas bloqueadas por el servidor»)
+      if (!cfg.control_dois) {
+        await pintar(cfg, det, { respaldo: "sin_control", texto: "🔓 Control duro apagado: simulación didáctica en tu móvil (el servidor del stand audita siempre las citas)." });
+        return;
+      }
       const r = await ST.iaPost("/api/metasistema", S.cuerpoApi(cfg), { rapido: Math.max(1000, 6000 - (performance.now() - t0)),
         alTardar: (j) => { if (yo === ronda && j && j.resultado) pintar(cfg, j.resultado, { ia: j, tarde: true }); } });
       if (yo !== ronda) return;
       if (r.modo === "ia") await pintar(cfg, r.j.resultado, { ia: r.j });
-      else await pintar(cfg, det, { respaldo: r.modo });
+      else await pintar(cfg, det, { respaldo: r.modo, inmediato: true });
     } catch (e) {
       console.error(e);
       $("#m6-traza").innerHTML = `<p class="note">⚠️ No se pudo completar el encargo: ${esc(e.message || e)}.</p>`;

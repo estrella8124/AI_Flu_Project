@@ -94,7 +94,7 @@ Comprobación rápida: `http://127.0.0.1:8088/api/health` indica qué proveedore
    ```
    .venv_stand\Scripts\python exportar_pantallas.py --base-url https://estrella8124.github.io/AI_Flu_Project/
    ```
-   Opcional: `--api https://xxxx.trycloudflare.com` para que los QR conecten los móviles al stand.
+   Los QR apuntan siempre a la web publicada (Worker institucional). Para conectar los móviles a otro servidor (p. ej. un túnel), configúralo en cada móvil desde `#config` (5 toques en el logo): un `?api=` de un túnel en el QR se ignora.
 
 ## Mantenimiento
 

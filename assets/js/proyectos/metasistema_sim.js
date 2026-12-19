@@ -59,20 +59,22 @@
     const t = plano(tema);
     if (/vivienda|alquiler|hipotec|inmobiliar|housing/.test(t)) return "vivienda";
     if (/\bia\b|inteligencia artificial|machine learning|banca|banco|fintech|credito/.test(t)) return "ia_banca";
-    if (/energ|renovable|pyme|eficiencia|transicion|autoconsumo|clima/.test(t)) return "energia_pymes";
+    // «transición» o «eficiencia» a secas no bastan («Transición demográfica y pensiones» no es un tema de energía)
+    if (/energ|renovable|\bpymes?\b|eficiencia energetica|transicion (energetica|ecologica|verde)|autoconsumo|clima|descarboniz/.test(t)) return "energia_pymes";
     return null;
   }
   const busquedaDe = (tema) => { const k = Object.keys(TEMAS).find((x) => TEMAS[x].titulo === String(tema).trim()); return k ? TEMAS[k].busqueda : String(tema).trim().slice(0, 150); };
 
   /* OpenAlex (/works) -> fuentes citables: solo con DOI e id seguro; verificada = recuperada en vivo */
   const ID_SEGURO = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,59}$/;
+  const cortarCp = (s, n) => Array.from(String(s == null ? "" : s)).slice(0, n).join("");   // por puntos de código (sin partir emojis)
   function fuentesOpenAlex(json, { verificada = true, max = 8 } = {}) {
     const out = [];
     for (const w of (json && Array.isArray(json.results) ? json.results : [])) {
       const id = String(w.id || "").replace(/^https?:\/\/openalex\.org\//i, ""), doi = String(w.doi || "").replace(/^https?:\/\/(dx\.)?doi\.org\//i, "");
       if (!ID_SEGURO.test(id) || !/^10\.\d{4,9}\/\S{1,100}$/.test(doi) || !w.title) continue;
-      out.push({ id, doi, titulo: String(w.title).replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim().slice(0, 300), anio: Number.isInteger(w.publication_year) ? w.publication_year : null,
-        revista: String(((w.primary_location || {}).source || {}).display_name || "").slice(0, 200) || null, verificada, citas: Number.isInteger(w.cited_by_count) && w.cited_by_count >= 0 ? w.cited_by_count : null });
+      out.push({ id, doi, titulo: cortarCp(String(w.title).replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim(), 300), anio: Number.isInteger(w.publication_year) ? w.publication_year : null,
+        revista: cortarCp(((w.primary_location || {}).source || {}).display_name || "", 200) || null, verificada, citas: Number.isInteger(w.cited_by_count) && w.cited_by_count >= 0 ? w.cited_by_count : null });
       if (out.length >= max) break;
     }
     return out;
@@ -95,8 +97,8 @@
   const nPalabras = (s) => String(s || "").split(/\s+/).filter(Boolean).length;
   function recortar(s, n) {
     s = String(s == null ? "" : s).replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim();
-    if (s.length <= n) return s;
-    const cab = s.slice(0, n), i = cab.lastIndexOf(" ");
+    if (Array.from(s).length <= n) return s;
+    const cab = cortarCp(s, n), i = cab.lastIndexOf(" ");
     return (i >= 0 ? cab.slice(0, i) : cab).replace(/[,.;: ]+$/, "") + "…";
   }
   function resolverCita(c, porId, porDoi) {
@@ -109,6 +111,22 @@
     return porDoi.get(doi) || null;
   }
   const citaRechazada = (c) => { const s = String(c == null ? "" : c).trim().slice(0, 80); return ID_CITA.test(s) ? s : "(cita no válida)"; };
+  /* Anti-alucinación en PROSA (idéntica a limpiarProsa del servidor): DOIs e ids/URL de OpenAlex en textos libres que no
+     resuelven contra las fuentes -> [cita bloqueada] y cuentan como rechazadas */
+  const CITA_BLOQUEADA = "[cita bloqueada]";
+  const RE_REF_PROSA = /(?:https?:\/\/(?:dx\.)?doi\.org\/|\b[Dd][Oo][Ii]:\s*)?\b10\.\d{4,9}\/[^\s"'<>«»“”]+|(?:https?:\/\/(?:api\.)?openalex\.org\/(?:works\/)?)?\bW\d{4,}\b/g;
+  function limpiarProsa(texto, porId, porDoi, rechazadas) {
+    let n = 0;
+    const t = String(texto == null ? "" : texto).replace(RE_REF_PROSA, (m) => {
+      const cola = (m.match(/[.,;:)\]]+$/) || [""])[0];
+      const ref = cola ? m.slice(0, -cola.length) : m;
+      const w = /\bW\d{4,}$/.exec(ref);
+      if (resolverCita(ref, porId, porDoi) || (w && !/10\.\d{4,9}\//.test(ref) && porId.has(w[0]))) return m;
+      rechazadas.push(citaRechazada(ref)); n++;
+      return CITA_BLOQUEADA + cola;
+    });
+    return { texto: t, n };
+  }
   function auditar(entrada, direccion, analistas, hallazgos, rechazadas) {
     const porId = new Map(entrada.fuentes.map((f) => [f.id, f]));
     const citadas = [...new Set([...analistas.flatMap((a) => a.citas), ...hallazgos.map((h) => h.fuente).filter(Boolean)])];
@@ -152,8 +170,10 @@
     const porId = new Map(entrada.fuentes.map((f) => [f.id, f]));
     const porDoi = new Map(entrada.fuentes.filter((f) => f.doi).map((f) => [String(f.doi).toLowerCase(), f.id]));
     const rechazadas = [], noDetectadas = [], porArea = { teoria: 0, cuantitativo: 0, riesgos: 0 };
-    const direccion = { objetivo: recortar(b.direccion.objetivo, 320), hipotesis: b.direccion.hipotesis.map((h) => recortar(h, 260)).slice(0, 2),
-      normativa: b.direccion.normativa.map((n) => recortar(n, 160)).slice(0, 3), reparto: Object.fromEntries(AREAS.map(([a]) => [a, recortar(b.direccion.reparto[a], 220)])) };
+    const limpia = (s) => (controlDuro ? limpiarProsa(s, porId, porDoi, rechazadas) : { texto: s, n: 0 });
+    const prosa = (s) => limpia(s).texto;
+    const direccion = { objetivo: prosa(recortar(b.direccion.objetivo, 320)), hipotesis: b.direccion.hipotesis.map((h) => prosa(recortar(h, 260))).slice(0, 2),
+      normativa: b.direccion.normativa.map((n) => prosa(recortar(n, 160))).slice(0, 3), reparto: Object.fromEntries(AREAS.map(([a]) => [a, prosa(recortar(b.direccion.reparto[a], 220))])) };
     const analistas = b.analistas.map((x) => {
       const citas = [], sinVerificar = [];
       for (const c of x.citas.slice(0, 8)) {
@@ -162,12 +182,14 @@
         else if (controlDuro) { rechazadas.push(citaRechazada(c)); porArea[x.area]++; }
         else { noDetectadas.push(citaRechazada(c)); sinVerificar.push(citaRechazada(c)); }
       }
-      return { area: x.area, sintesis: recortar(x.sintesis, 420), citas: citas.slice(0, 4), ...(sinVerificar.length ? { no_detectadas: sinVerificar } : {}) };
+      const s = limpia(recortar(x.sintesis, 420));
+      porArea[x.area] += s.n;
+      return { area: x.area, sintesis: s.texto, citas: citas.slice(0, 4), ...(sinVerificar.length ? { no_detectadas: sinVerificar } : {}) };
     });
     const matriz = b.hallazgos.map((h) => {
       let fuente = null, noDet = false;
       if (h.fuente) { fuente = resolverCita(h.fuente, porId, porDoi); if (!fuente) { if (controlDuro) rechazadas.push(citaRechazada(h.fuente)); else { noDetectadas.push(citaRechazada(h.fuente)); noDet = true; } } }
-      return { texto: recortar(h.texto, 240), fuente, estado: fuente && porId.get(fuente).verificada ? "VERIFICADA" : "A REVISAR", ...(noDet ? { fuente_no_verificable: citaRechazada(h.fuente) } : {}) };
+      return { texto: prosa(recortar(h.texto, 240)), fuente, estado: fuente && porId.get(fuente).verificada ? "VERIFICADA" : "A REVISAR", ...(noDet ? { fuente_no_verificable: citaRechazada(h.fuente) } : {}) };
     });
     const auditoria = auditar(entrada, direccion, analistas, matriz, rechazadas);
     if (!controlDuro) { auditoria.no_detectadas = [...new Set(noDetectadas)]; if (noDetectadas.length) auditoria.control_duro = "desactivado"; }
@@ -237,21 +259,27 @@
     if (cfg.enfoque === "mixto") obs.push("No se incluye un modelo econométrico explícito: la H1 queda sin prueba numérica.", "El enfoque mixto no detalla cómo se integran los datos cualitativos y los cuantitativos.");
     else if (cfg.enfoque === "empirico") obs.push("Faltan pruebas de robustez (otras especificaciones y periodos) para sostener la H1.", "La identificación causal depende de variables de control que deben justificarse.");
     else obs.push("No se documenta el protocolo PRISMA (búsqueda, cribado e inclusión) con su diagrama de flujo.", "Falta valorar la calidad y el riesgo de sesgo de los estudios incluidos.");
-    if (!cfg.doble_auditoria) obs.splice(0, obs.length, "Estructura completa y citas trazables a la lista de fuentes.", "Sin segunda opinión independiente: la nota no se contrasta con otro auditor.");
+    if (!cfg.doble_auditoria) {
+      // sin doble auditoría se conserva el aviso de ausencia de fuentes (no se afirma «citas trazables» sin fuentes)
+      obs.splice(0, obs.length, ...(hayFuentes ? ["Estructura completa y citas trazables a la lista de fuentes."]
+        : ["Sin fuentes verificables el trabajo no puede sostener sus afirmaciones: hace falta una búsqueda con DOI."]),
+        "Sin segunda opinión independiente: la nota no se contrasta con otro auditor.");
+    }
     return { nota_socio: socio, nota_coauditor: co, discrepancia: co === null ? null : red2(Math.abs(socio - co)), observaciones: obs.slice(0, 3) };
   }
   /* Encargo completo. cfg: {tema, rama, enfoque, memoria_activa, control_dois, doble_auditoria, fuentes} */
   function simular(cfg) {
     const c = { ...cfg, fuentes: cfg.fuentes || [] };
     const entrada = { tema: c.tema, rama: c.rama, enfoque: c.enfoque, memoria_activa: !!c.memoria_activa, doble_auditoria: !!c.doble_auditoria, fuentes: c.fuentes };
+    // carta y tribunal son plantillas propias (sin DOIs): la limpieza de prosa se aplica en auditarBorrador
     const b = borrador(c), r = auditarBorrador(b, entrada, { controlDuro: c.control_dois !== false });
     return { ...r, carta: carta(c, r), tribunal: b.tribunal };
   }
   /* Cuerpo estricto para POST /api/metasistema (sin campos extra) */
   function cuerpoApi(cfg) {
     return { tema: String(cfg.tema).trim().slice(0, 200), rama: cfg.rama, enfoque: cfg.enfoque, memoria_activa: !!cfg.memoria_activa, doble_auditoria: !!cfg.doble_auditoria,
-      fuentes: (cfg.fuentes || []).slice(0, 12).map((f) => ({ id: f.id, ...(f.doi ? { doi: f.doi } : {}), titulo: String(f.titulo).slice(0, 300), ...(Number.isInteger(f.anio) ? { anio: f.anio } : {}),
-        ...(f.revista ? { revista: String(f.revista).slice(0, 200) } : {}), verificada: !!f.verificada })) };
+      fuentes: (cfg.fuentes || []).slice(0, 12).map((f) => ({ id: f.id, ...(f.doi ? { doi: f.doi } : {}), titulo: cortarCp(f.titulo, 300), ...(Number.isInteger(f.anio) ? { anio: f.anio } : {}),
+        ...(f.revista ? { revista: cortarCp(f.revista, 200) } : {}), verificada: !!f.verificada })) };
   }
   /* Autoevaluación de la defensa: 2 puntos si la defendiste, 1 a medias, 0 si te pilló */
   function evaluarDefensa(respuestas) {
@@ -259,5 +287,5 @@
     return { puntos: p, max, veredicto: p >= max - 1 ? "Defensa sólida: el tribunal ve dominio del trabajo." : p >= max / 2 ? "Defensa aceptable: repasa las pistas de las preguntas flojas." : "Prepárate más: ensaya las respuestas con las pistas en voz alta." };
   }
 
-  return { RAMAS, ENFOQUES, TEMAS, AREAS, SUSTITUTOS, LECCIONES, CITA_INVENTADA, temaClave, busquedaDe, fuentesOpenAlex, resolverCita, auditar, acta, auditarBorrador, borrador, carta, simular, cuerpoApi, evaluarDefensa };
+  return { RAMAS, ENFOQUES, TEMAS, AREAS, SUSTITUTOS, LECCIONES, CITA_INVENTADA, temaClave, busquedaDe, fuentesOpenAlex, resolverCita, limpiarProsa, auditar, acta, auditarBorrador, borrador, carta, simular, cuerpoApi, evaluarDefensa };
 });

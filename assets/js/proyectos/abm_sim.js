@@ -15,23 +15,31 @@
 })(typeof self !== "undefined" ? self : globalThis, function () {
   "use strict";
   const distancia = (a, b, circular) => (circular ? Math.min(Math.abs(a - b), 1 - Math.abs(a - b)) : Math.abs(a - b));
-  /* Carrito elegido por un bañista en x (−1 si no compra). opciones: {circular, v, p, t, calidades[]} */
-  function eleccion(x, posiciones, { circular = false, v = Infinity, p = 0, t = 1, calidades = [] } = {}) {
-    let mejor = -1, umax = -Infinity, dmin = Infinity;
+  /* Carritos entre los que duda un bañista en x: los empatados EXACTAMENTE en utilidad y distancia ([] si no compra).
+     Con dos carritos en el mismo sitio el bañista reparte su compra a partes iguales (simetría [2, 2], no [4, 0]). */
+  function empatados(x, posiciones, { circular = false, v = Infinity, p = 0, t = 1, calidades = [] } = {}) {
+    let umax = -Infinity, dmin = Infinity, lista = [];
     posiciones.forEach((pos, i) => {
       const d = distancia(x, pos, circular), u = v + (calidades[i] || 0) - p - t * d;
-      if (u > umax + 1e-12 || (Math.abs(u - umax) <= 1e-12 && d < dmin)) { umax = u; mejor = i; dmin = d; }
+      if (u > umax + 1e-12 || (Math.abs(u - umax) <= 1e-12 && d < dmin - 1e-12)) { umax = u; dmin = d; lista = [i]; }
+      else if (Math.abs(u - umax) <= 1e-12 && Math.abs(d - dmin) <= 1e-12) lista.push(i);
     });
-    return mejor >= 0 && umax >= -1e-12 ? mejor : -1;
+    return lista.length && umax >= -1e-12 ? lista : [];
+  }
+  /* Carrito elegido por un bañista en x (−1 si no compra). opciones: {circular, v, p, t, calidades[]} */
+  function eleccion(x, posiciones, opciones = {}) {
+    const l = empatados(x, posiciones, opciones);
+    return l.length ? l[0] : -1;
   }
   /* Métricas del mercado para una población de bañistas */
   function mercado(consumidores, posiciones, opciones = {}) {
     const cuotas = posiciones.map(() => 0);
     let perdidos = 0, distTotal = 0;
     for (const x of consumidores) {
-      const i = eleccion(x, posiciones, opciones);
-      if (i < 0) { perdidos++; continue; }
-      cuotas[i]++; distTotal += distancia(x, posiciones[i], !!opciones.circular);
+      const l = empatados(x, posiciones, opciones);
+      if (!l.length) { perdidos++; continue; }
+      for (const i of l) cuotas[i] += 1 / l.length;        // empate exacto: a partes iguales
+      distTotal += distancia(x, posiciones[l[0]], !!opciones.circular);
     }
     const compran = consumidores.length - perdidos;
     return { cuotas, perdidos, perdidosPct: consumidores.length ? (100 * perdidos) / consumidores.length : 0, distanciaMedia: compran ? distTotal / compran : 0 };
@@ -51,5 +59,5 @@
     const precio = (v + n * c) / (n + 1), Q = Math.max(0, N * (n / (n + 1)) * (1 - c / v));
     return { precio, Q, qi: Q / n, beneficio: ((precio - c) * Q) / n, margen: precio - c };
   }
-  return { distancia, eleccion, mercado, alcance, salop, cournot };
+  return { distancia, empatados, eleccion, mercado, alcance, salop, cournot };
 });

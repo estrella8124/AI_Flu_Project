@@ -161,3 +161,7 @@ pre.vista{margin:0;background:#050812;border:1px solid var(--line);border-radius
 .vacio{color:var(--mut);font-size:14px;text-align:center;padding:10px}
 @media (max-width:420px){.tarjeta{padding:12px}.res-cuerpo{padding:10px}.desglose{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Aviso de servidor no oficial (lo rellena assets/js/api_stand.js) */
+#api-aviso{font-style:normal;font-size:12px;font-weight:700;color:#220;background:#ffd166;border-radius:99px;padding:2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}
+#api-aviso[hidden]{display:none}

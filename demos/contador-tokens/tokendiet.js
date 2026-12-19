@@ -30,7 +30,8 @@
   const plural = (n, uno, varios) => `${fmtInt(n)} ${n === 1 ? uno : varios}`;
   const forma = (filas, cols) => `${plural(filas, "fila", "filas")} × ${plural(cols, "columna", "columnas")}`;
   const plano = (s) => String(s == null ? "" : s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-  const paraBuscar = (s) => plano(s).replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+  // conserva los signos con significado (+3 frente a -3, 5 % frente a 5, 10 € o #etiqueta)
+  const paraBuscar = (s) => plano(s).replace(/[^\p{L}\p{N}\s+\-%€#]/gu, " ").replace(/\s+/g, " ").trim();
   const bytesUtf8 = (s) => new TextEncoder().encode(String(s)).length;
   const corto = (s, n = 40) => (s.length <= n ? s : s.slice(0, n - 1) + "…");
   function mulberry32(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -221,8 +222,10 @@
   const crudoCelda = (v) => (esVacio(v) ? "" : v instanceof Fecha ? v.texto() : typeof v === "object" ? JSON.stringify(v) : String(v));
 
   /* ============================================================ tablas */
-  const NUM = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;               // sin ceros a la izquierda: «00123» sigue siendo un código
-  const NUM_COMA = /^-?(?:0|[1-9]\d*)(?:,\d+)?$/;
+  // sin ceros a la izquierda: «00123» sigue siendo un código; notación científica opcional (1.2e-06)
+  const NUM = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+  const NUM_COMA = /^-?(?:0|[1-9]\d*)(?:,\d+)?(?:[eE][+-]?\d+)?$/;
+  const MILES_ES = /^-?[1-9]\d{0,2}(?:\.\d{3})+$/;          // entero con miles a la española: 1.234 o 12.345.678
   const NUM_MILES = /^-?[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?$/;
   const esTextoPuro = (v) => typeof v === "string" && !NUM.test(v) && !NUM_COMA.test(v) && !leerFecha(v);
 
@@ -262,14 +265,19 @@
       if (fechas.every(Boolean)) { let i = 0; return valores.map((v) => (esVacio(v) ? null : fechas[i++])); }
     }
     const conComa = comaDecimal && soloTexto.some((s) => s.includes(","));
+    // separador «;» o tabulador (Excel en español) sin comas: si TODOS los valores con punto tienen forma de miles,
+    // el punto es de miles (1.234 = mil doscientos treinta y cuatro), nunca un decimal que divida entre 1.000
+    const conPunto = soloTexto.filter((s) => s.includes("."));
+    const milesSinComa = comaDecimal && !conComa && conPunto.length > 0 && conPunto.every((s) => MILES_ES.test(s));
     const aNumero = (s) => {
       if (conComa) {
         if (NUM_COMA.test(s)) return +s.replace(",", ".");
         if (NUM_MILES.test(s)) return +s.replace(/\./g, "").replace(",", ".");
         return null;
       }
+      if (milesSinComa && MILES_ES.test(s)) return +s.replace(/\./g, "");
       if (!NUM.test(s)) return null;
-      if (!s.includes(".") && s.replace("-", "").length > 15) return null;   // IBAN, códigos largos: perderían precisión
+      if (!s.includes(".") && s.replace(/[eE].*$/, "").replace("-", "").length > 15) return null;   // IBAN, códigos largos: perderían precisión
       return +s;
     };
     const out = [];
@@ -352,18 +360,21 @@
   }
 
   /* ---------- JSON -> tablas (lista de objetos, objeto con colecciones o anidado) */
-  function aplanar(obj, pref = "", out = {}) {
+  // sin prototipo («constructor», «__proto__» son columnas normales) y sin pisar datos si coexisten "a.b" y {a: {b}}
+  function aplanar(obj, pref = "", out = Object.create(null)) {
     for (const [k, v] of Object.entries(obj)) {
       const clave = pref ? `${pref}.${k}` : k;
-      if (v && typeof v === "object" && !Array.isArray(v)) aplanar(v, clave, out);
-      else out[clave] = Array.isArray(v) ? (v.length ? JSON.stringify(v) : null) : v;
+      if (v && typeof v === "object" && !Array.isArray(v)) { aplanar(v, clave, out); continue; }
+      let libre = clave;
+      for (let i = 2; Object.hasOwn(out, libre); i++) libre = `${clave}_${i}`;
+      out[libre] = Array.isArray(v) ? (v.length ? JSON.stringify(v) : null) : v;
     }
     return out;
   }
   function rejillaObjetos(lista) {
     const filas = lista.map((o) => aplanar(o)), cols = [];
     for (const f of filas) for (const k of Object.keys(f)) if (!cols.includes(k)) cols.push(k);
-    return [cols, ...filas.map((f) => cols.map((c) => (c in f ? f[c] : null)))];
+    return [cols, ...filas.map((f) => cols.map((c) => (Object.hasOwn(f, c) ? f[c] : null)))];
   }
   const sonObjetos = (v) => Array.isArray(v) && v.length && v.every((x) => x && typeof x === "object" && !Array.isArray(x));
   function rejillasJson(valor) {
@@ -432,12 +443,13 @@
         if (b && x.clave() > new Fecha(b.y, b.m, b.d, 23, 59, 59).clave()) return false;
         return true;
       }
-      if (typeof x !== "number") { const s = String(x).replace(",", "."); x = NUM.test(s) ? +s : NaN; }
+      if (typeof x !== "number") { const s = String(x).replace(",", "."); x = NUM.test(s) ? +s : NaN; }   // admite 1.2e-06
       if (Number.isNaN(x)) return false;
       const d = parseFloat(String(f.desde).replace(",", ".")), h = parseFloat(String(f.hasta).replace(",", "."));
       return !(Number.isFinite(d) && x < d) && !(Number.isFinite(h) && x > h);
     }
-    const t = paraBuscar(fmtCelda(valor, null)), buscados = valoresFiltro(f.valores).map(paraBuscar).filter(Boolean);
+    // f.literal: el texto entero es un valor real de la columna (aunque lleve comas) -> un solo valor
+    const t = paraBuscar(fmtCelda(valor, null)), buscados = (f.literal ? [String(f.valores || "").trim()] : valoresFiltro(f.valores)).map(paraBuscar).filter(Boolean);
     let acierto;
     if (f.tipo === "uno_de" || f.tipo === "ninguno_de") acierto = buscados.includes(t);
     else if (f.tipo === "empieza") acierto = buscados.some((b) => t.startsWith(b));
@@ -456,7 +468,7 @@
   const MAX_LEYENDA = 300;
   /* Sustituye textos muy repetidos (categorías) por números cortos con leyenda, solo si el ahorro neto compensa */
   function codificarRepetidos(columnas, filas, elegibles) {
-    const leyendas = {};
+    const leyendas = Object.create(null);
     columnas.forEach((col, j) => {
       if (!elegibles.has(col)) return;
       const cuenta = new Map();
@@ -474,7 +486,7 @@
       if (ahorro - coste < Math.max(150, 0.25 * original)) return;
       const mapa = new Map(orden.map(([v], i) => [v, String(i + 1)]));
       for (const f of filas) if (f[j] !== "") f[j] = mapa.get(f[j]);
-      leyendas[col] = Object.fromEntries(mapa);
+      leyendas[col] = Object.assign(Object.create(null), Object.fromEntries(mapa));
     });
     return leyendas;
   }
@@ -496,7 +508,12 @@
       const col = tabla.columnas.indexOf(f.columna);
       if (col < 0 || !filtroActivo(f) || !filas.length) continue;
       const antes = filas.length;
-      filas = filas.filter((fila) => cumpleFiltro(fila[col], f));
+      let fx = f;
+      if ((f.tipo === "uno_de" || f.tipo === "ninguno_de") && /[\n;,]/.test(String(f.valores || ""))) {
+        const entero = paraBuscar(String(f.valores).trim());
+        if (entero && tabla.filas.some((fila) => !esVacio(fila[col]) && paraBuscar(fmtCelda(fila[col], null)) === entero)) fx = { ...f, literal: true };
+      }
+      filas = filas.filter((fila) => cumpleFiltro(fila[col], fx));
       estadisticas.filtros.push([describirFiltro(f), antes - filas.length]);
     }
     if (estadisticas.filtros.length) notas.push("Filtros aplicados (la tabla solo tiene las filas que cumplen todos): " + estadisticas.filtros.map((x) => x[0]).join("; ") + ".");
@@ -506,6 +523,15 @@
     if (jOrden >= 0) {
       filas = filas.map((f, i) => [f, i]).sort((a, b) => { const c = comparar(a[0][jOrden], b[0][jOrden]); return (sel.desc && !esVacio(a[0][jOrden]) && !esVacio(b[0][jOrden]) ? -c : c) || a[1] - b[1]; }).map((x) => x[0]);
       notas.push(`Filas ordenadas por «${sel.ordenarPor}» ${sel.desc ? "de mayor a menor" : "de menor a mayor"}.`);
+    }
+    // 2b) duplicados exactos sobre las filas ORIGINALES completas (todas las columnas, precisión original), antes de
+    //     quitar columnas o redondear: nunca se fusionan registros distintos ni se falsea el resumen estadístico
+    if (op.duplicados) {
+      const vistos = new Set(), quedan = [];
+      const clave = (fila) => fila.map((v) => (esVacio(v) ? "" : (v instanceof Fecha ? "f" : typeof v) + ":" + crudoCelda(v))).join("\u0001");
+      for (const fila of filas) { const k = clave(fila); if (!vistos.has(k)) { vistos.add(k); quedan.push(fila); } }
+      const n = filas.length - quedan.length;
+      if (n) { filas = quedan; notas.push(`Se eliminaron ${fmtInt(n)} filas duplicadas exactas.`); }
     }
     // 3) fechas que son siempre el mismo día del año -> solo el año
     const soloAnio = new Map();
@@ -523,27 +549,20 @@
     const conDato = cols.map((_, k) => texto.some((f) => f[k] !== ""));
     cols = cols.filter((_, k) => conDato[k]); texto = texto.map((f) => f.filter((_, k) => conDato[k]));
     if (!texto.length || !cols.length) return null;
-    // 5) duplicados exactos
-    if (op.duplicados) {
-      const vistos = new Set(), quedan = [];
-      texto.forEach((f, i) => { const k = f.join("\u0001"); if (!vistos.has(k)) { vistos.add(k); quedan.push(i); } });
-      const n = texto.length - quedan.length;
-      if (n) { texto = quedan.map((i) => texto[i]); tipadas = quedan.map((i) => tipadas[i]); notas.push(`Se eliminaron ${fmtInt(n)} filas duplicadas exactas.`); }
-    }
     const tipada = { columnas: cols.map((x) => x.c), tipos: cols.map((x) => x.tipo), filas: tipadas.map((f) => cols.map((x) => f[x.j])) };
     const filasCompletas = texto.length;
     let nombres = cols.map((x) => x.c);
     // 6) columnas constantes -> nota (solo .txt, con ≥ 10 filas y más de una columna)
-    const constantes = {};
+    const constantes = Object.create(null);     // sin prototipo: una columna «constructor» es una columna más
     if (op.formato === "txt" && op.constantes && filasCompletas >= 10 && nombres.length > 1) {
       nombres.forEach((c, k) => { const v = texto[0][k]; if (v !== "" && texto.every((f) => f[k] === v)) constantes[c] = v; });
       const ks = Object.keys(constantes);
       if (ks.length >= nombres.length) delete constantes[ks[ks.length - 1]];
-      const fuera = nombres.map((c) => c in constantes);
+      const fuera = nombres.map((c) => Object.hasOwn(constantes, c));
       if (fuera.some(Boolean)) { texto = texto.map((f) => f.filter((_, k) => !fuera[k])); nombres = nombres.filter((_, k) => !fuera[k]); }
     }
     // 7) textos repetidos -> leyenda (solo .txt, con ≥ 30 filas, solo columnas de texto)
-    let leyendas = {};
+    let leyendas = Object.create(null);
     if (op.formato === "txt" && op.leyendas && filasCompletas >= 30) {
       const tipoDe = new Map(cols.map((x) => [x.c, x.tipo]));
       leyendas = codificarRepetidos(nombres, texto, new Set(nombres.filter((c) => tipoDe.get(c) === "texto")));
@@ -732,8 +751,21 @@
   // Sin tocar versiones ni IP (1.2.3): no puede seguir otra «.dígito»; un punto final de frase sí se admite
   const NUM_EN_TEXTO = /(?<![\w.])(-?\d+\.\d{3,})(?!\w|\.\d)/g;
   /* Números con exceso de precisión dentro del texto (0.3333333333) */
+  // no toca enteros con miles a la española (1.234 · 12.345.678) y solo redondea si hay MÁS decimales que los pedidos
   function limpiarFlotantes(texto, dec) {
-    return String(texto).replace(NUM_EN_TEXTO, (m) => (dec === null && m.split(".")[1].length < 8 ? m : fmtNumero(parseFloat(m), dec)));
+    return String(texto).replace(NUM_EN_TEXTO, (m) => {
+      if (MILES_ES.test(m)) return m;
+      const decs = m.split(".")[1].length;
+      if (dec === null || dec === undefined ? decs < 8 : decs <= dec) return m;
+      return fmtNumero(parseFloat(m), dec);
+    });
+  }
+  /* Celda numérica de una tabla Markdown: igual criterio que limpiarFlotantes */
+  function celdaMarkdown(s, dec) {
+    if (!NUM.test(s) || MILES_ES.test(s) || /[eE]/.test(s)) return s;
+    const decs = s.includes(".") ? s.split(".")[1].length : 0;
+    if (dec !== null && dec !== undefined && decs <= dec) return s;
+    return fmtNumero(+s, dec);
   }
   const estructural = (l) => !l || /^(?:#{1,6}\s|\|.*\|?$|>+\s|```|---+|===+|\*\*\*+)/.test(l) || /^(?:[-*•◦▪▸]\s+|\d+[.)]\s+|[a-zA-Z][.)]\s+)/.test(l) || (l.split(",").length > 2 && !l.split(",")[0].includes(" "));
   /* Une saltos de línea artificiales dentro de un párrafo (típicos de PDF) */
@@ -767,7 +799,7 @@
       const datos = buf.filter((fila) => !fila.every((c) => c === "" || /^[:\- ]+$/.test(c)));
       if (datos.length) {
         const ancho = Math.max(...datos.map((f) => f.length)), norm = datos.map((f) => [...f, ...Array(ancho - f.length).fill("")]);
-        const celdas = norm.map((f) => f.map((c) => { const s = c.replace(/\s+/g, " ").trim(); return NUM.test(s) ? fmtNumero(+s, decimales) : s; }));
+        const celdas = norm.map((f) => f.map((c) => { const s = c.replace(/\s+/g, " ").trim(); return celdaMarkdown(s, decimales); }));
         out.push(ultra ? celdas.map(lineaCsv).join("\n")
           : [`|${celdas[0].join("|")}|`, `|${celdas[0].map(() => "---").join("|")}|`, ...celdas.slice(1).map((f) => `|${f.join("|")}|`)].join("\n"));
       }
@@ -789,7 +821,7 @@
   function optimizarTablas(nombre, tablas, config = {}, selecciones = {}, descripcion = "Tabla compacta") {
     const op = { decimales: 4, formato: "txt", constantes: true, leyendas: true, duplicados: false, ...config };
     const bloques = [];
-    for (const t of tablas) { const b = construirBloque(t, nombre, selecciones[t.hoja] || {}, op); if (b) bloques.push(b); }
+    for (const t of tablas) { const b = construirBloque(t, nombre, (selecciones && Object.hasOwn(selecciones, t.hoja) && selecciones[t.hoja]) || {}, op); if (b) bloques.push(b); }
     const raiz = raizNombre(nombre);
     let archivos;
     if (op.formato === "csv") {
@@ -929,24 +961,39 @@
   /* Documento -> partes por párrafos (y, si hace falta, por líneas o caracteres) */
   function dividirTexto(texto, fuente, presupuesto, ext = ".md", preambulo = "") {
     if (!texto) return [];
-    const raiz = raizNombre(fuente), ratio = tokensPorCaracter(texto);
+    const raiz = raizNombre(fuente);
     const util = Math.max(200, Math.floor((presupuesto - PREAMBULO_TOKENS - estimarTokens(preambulo)) * 0.97));
+    // coste REAL de cada párrafo con estimarTokens (no una media por carácter): un párrafo de cifras o CJK pesa mucho más
     const piezas = [];
-    for (const p of texto.split("\n\n")) {
-      if (p.length * ratio <= util) { piezas.push(p); continue; }
-      for (const l of p.split("\n")) {
-        if (l.length * ratio <= util) piezas.push(l);
-        else { const paso = Math.max(100, Math.floor(util / ratio)); for (let j = 0; j < l.length; j += paso) piezas.push(l.slice(j, j + paso)); }
-      }
-    }
-    const grupos = [];
+    const meter = (s, nivel) => {
+      if (estimarTokens(s) <= util) { piezas.push(s); return; }
+      if (nivel === 0 && s.includes("\n")) { for (const l of s.split("\n")) meter(l, 1); return; }
+      if (s.length <= 1) { piezas.push(s); return; }
+      let m = Math.floor(s.length / 2);
+      const c = s.charCodeAt(m);
+      if (c >= 0xdc00 && c <= 0xdfff) m++;                          // no partir un emoji (par sustituto)
+      const corte = s.lastIndexOf(" ", m);
+      if (corte > s.length / 4) m = corte + 1;                         // mejor entre palabras
+      meter(s.slice(0, m), 2); meter(s.slice(m), 2);
+    };
+    for (const p of texto.split("\n\n")) meter(p, 0);
+    let grupos = [];
     let actual = [], usado = 0;
     for (const p of piezas) {
-      const coste = (p.length + 2) * ratio;
+      const coste = estimarTokens(p) + 1;
       if (actual.length && usado + coste > util) { grupos.push(actual); actual = []; usado = 0; }
       actual.push(p); usado += coste;
     }
     if (actual.length) grupos.push(actual);
+    // comprobación final: ningún grupo puede pasar del presupuesto útil (si pasa, se parte en dos)
+    for (let cambio = true; cambio;) {
+      cambio = false;
+      grupos = grupos.flatMap((g) => {
+        if (g.length < 2 || estimarTokens(g.join("\n\n")) <= util) return [g];
+        cambio = true;
+        return [g.slice(0, g.length >> 1), g.slice(g.length >> 1)];
+      });
+    }
     return grupos.map((g, i) => {
       const cab = `[Parte ${i + 1} de ${grupos.length} · ${fuente}]` + (preambulo ? `\n[${preambulo}]` : ""), t = `${cab}\n\n${g.join("\n\n")}`;
       return { indice: i + 1, total: grupos.length, nombreArchivo: nombreParte(raiz, i + 1, grupos.length, ext), texto: t, tokens: estimarTokens(t), descripcion: `bloque ${i + 1} del documento` };

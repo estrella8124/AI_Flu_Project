@@ -48,16 +48,18 @@
   }
   /* Becker: ΔY reduce el coste de adiestramiento que descuenta la empresa y acorta la brecha con la UC3M */
   function becker(dY) {
-    const salario = DATOS.salarioUAH + dY, brecha = DATOS.salarioUC3M - salario;
-    return { salario, brecha, cTrainExtra: Math.max(0, BRECHA - dY), cierrePct: (100 * dY) / BRECHA };
+    // ΔY ≤ BRECHA: con C_train extra = 0 € la UAH iguala a la UC3M, nunca la supera (el modelo no da para más)
+    const d = Math.min(dY, BRECHA), salario = DATOS.salarioUAH + d, brecha = DATOS.salarioUC3M - salario;
+    return { salario, brecha, cTrainExtra: Math.max(0, BRECHA - d), cierrePct: (100 * d) / BRECHA };
   }
   const ESCENARIOS = {
-    inercia: { etiqueta: "Inercia", inversion: 35, delta: 8.5, mantenimiento: 6, relevancia: 15, exigencia: 35, ayuda: "Plan de inversión del informe sin reformar ni el currículo ni la evaluación." },
+    // inversion: null = senda EXACTA del informe (26,92 · 31 · 34 · 35 · 35 · 35 M€)
+    inercia: { etiqueta: "Inercia", inversion: null, delta: 8.5, mantenimiento: 6, relevancia: 15, exigencia: 35, ayuda: "Plan de inversión del informe sin reformar ni el currículo ni la evaluación." },
     ladrillo: { etiqueta: "Solo ladrillo", inversion: 70, delta: 8.5, mantenimiento: 6, relevancia: 15, exigencia: 35, ayuda: "Duplicar el Capítulo 6 sin tocar lo que se enseña ni cómo se evalúa." },
-    integral: { etiqueta: "Reforma integral", inversion: 35, delta: 8.5, mantenimiento: 6, relevancia: 60, exigencia: 75, ayuda: "Plan de inversión + currículo con Python, datos e IA + evaluación exigente (Escenario 2 del informe)." },
+    integral: { etiqueta: "Reforma integral", inversion: null, delta: 8.5, mantenimiento: 6, relevancia: 60, exigencia: 75, ayuda: "Plan de inversión + currículo con Python, datos e IA + evaluación exigente (Escenario 2 del informe)." },
   };
   /* Todo el modelo a la vez (lo que pinta la web) */
-  function modelo({ inversion, delta, mantenimiento, relevancia, exigencia }) {
+  function modelo({ inversion = null, delta, mantenimiento, relevancia, exigencia }) {
     const serie = capitalUtil({ inversion, delta: delta / 100, mantenimiento: mantenimiento / 100 }), plan = capitalUtil({ delta: delta / 100, mantenimiento: mantenimiento / 100 });
     const L = leontief({ dCapital: dK(serie), relevancia, exigencia });
     return { serie, plan, dCapital: dK(serie), ...L, ...becker(L.dY) };

@@ -121,6 +121,7 @@
     const ingresosP50 = I.map((a) => cuantil(Array.from(a).sort((x, y) => x - y), 0.5));
     return {
       N, anios, p10: q(0.1), p50: q(0.5), p90: q(0.9), ingresosP50,
+      probNegativo: (100 * ord[anios].filter((v) => v < 0).length) / N,
       precioObjetivo: z.m2 * M2, entradaInicial: ENTRADA * z.m2 * M2,
       entrada: { prob: (100 * alcanzaron) / N, mes: med(mesEntrada) },
       compra: { prob: (100 * compraron) / N, mes: med(mesCompra) },
@@ -129,6 +130,12 @@
     };
   }
   const anioDeMes = (mes) => (mes == null ? null : ANIO0 + Math.ceil(mes / 12));
+  const esfuerzoPct = (r) => r.esfuerzo == null ? null : Math.round(r.esfuerzo * 100);
+  const probTexto = (prob) => pct(prob, Number.isInteger(prob) ? 0 : 1);
+  function textoCompra(compra) {
+    const condicion = compra.prob > 0 && Math.round(compra.prob) === 0 ? ". Fecha mediana solo en esos pocos casos de compra" : "";
+    return `Compra de vivienda · ${probTexto(compra.prob)} de escenarios${condicion}`;
+  }
   function analizar(p, m, opciones = {}) {
     const res = simular(p, m, opciones);
     const alt = simular({ ...p, master: !p.master }, m, opciones);
@@ -150,7 +157,7 @@
 
   /* ======================= Comité determinista (respaldo sin IA) ======================= */
   function comite(p, a, m) {
-    const r = a.res, P50 = r.p50.at(-1), P10 = r.p10.at(-1), P90 = r.p90.at(-1), esf = r.esfuerzo == null ? null : r.esfuerzo * 100;
+    const r = a.res, P50 = r.p50.at(-1), P10 = r.p10.at(-1), P90 = r.p90.at(-1), esf = esfuerzoPct(r);
     const aE = anioDeMes(r.entrada.mes), edadE = r.entrada.mes ? p.edad + Math.ceil(r.entrada.mes / 12) : null;
     const deficit = P90 < 0 || (P50 < 0 && p.sueldo === 0);
     const ajuste = "Genera ingresos o reduce gastos para evitar acabar con patrimonio negativo.";
@@ -174,8 +181,8 @@
         `Con máster (${eur(p.costeMaster)} y un año sin sueldo) tu patrimonio P50 a 10 años cambia ${dif >= 0 ? "+" : ""}${eur(dif)}; en ingresos acumulados, ${eur(a.master.ingCon - a.master.ingSin)}${a.master.breakEvenIngresos ? ` (los recuperas en ${a.master.breakEvenIngresos})` : " (no se recuperan antes de 2036)"}.`,
         `Ahorrando en «${PERFILES[p.inversion].nombre}», tu rango P10–P90 a 10 años va de ${eur(P10)} a ${eur(P90)}.`,
         !aE ? `En ninguno de tus 1.000 futuros reúnes la entrada de un piso (20 % + 10 % de gastos ≈ ${eur(r.entradaInicial)} hoy) antes de 2036.`
-          : r.entrada.prob >= 50 ? `Reúnes la entrada de un piso (20 % + 10 % de gastos ≈ ${eur(r.entradaInicial)} hoy) en el ${num(r.entrada.prob, 0)} % de tus futuros; la mitad de ellos, hacia ${aE} (con ${edadE} años).`
-            : `Solo en el ${num(r.entrada.prob, 0)} % de tus futuros reúnes la entrada (≈ ${eur(r.entradaInicial)} hoy) antes de 2036; en esos casos, hacia ${aE} (con ${edadE} años).`,
+          : r.entrada.prob >= 50 ? `Reúnes la entrada de un piso (20 % + 10 % de gastos ≈ ${eur(r.entradaInicial)} hoy) en el ${probTexto(r.entrada.prob)} de tus futuros; la mitad de ellos, hacia ${aE} (con ${edadE} años).`
+            : `Solo en el ${probTexto(r.entrada.prob)} de tus futuros reúnes la entrada (≈ ${eur(r.entradaInicial)} hoy) antes de 2036; en esos casos, hacia ${aE} (con ${edadE} años).`,
       ],
       recomendacion: p.inversion === "cuenta" && P50 > 5000 ? "Para un horizonte de 10 años, valora diversificar parte del ahorro en un fondo indexado de bajo coste."
         : p.master && dif < 0 ? "Busca un máster público o con becas: reduce el coste y adelanta el punto de equilibrio." : "Invierte en ti: idiomas y prácticas suben tu sueldo de entrada.",
@@ -184,14 +191,15 @@
     const emEdad = r.emancipacion.mes ? p.edad + Math.ceil(r.emancipacion.mes / 12) : null, media = m.emancipacion ?? 30.2;
     const dia = {
       rol: "Abogado del Diablo",
-      titular: P90 < 0 ? "En la gran mayoría de las trayectorias acabas con patrimonio negativo"
-        : deficit ? "Sin ingresos, el patrimonio acaba en negativo en el escenario central"
-        : P10 < 0 ? "Cuidado: en 1 de cada 10 futuros acabas con deudas" : r.entrada.prob < 50 ? "La entrada del piso es el gran obstáculo" : "Demasiado optimista ante un cisne negro",
+      titular: P90 < 0 ? `En la gran mayoría de las trayectorias (${probTexto(r.probNegativo)}) acabas con patrimonio negativo`
+        : deficit ? `Sin ingresos, acabas con patrimonio negativo en el ${probTexto(r.probNegativo)} de las trayectorias`
+        : r.probNegativo > 0 ? `El ${probTexto(r.probNegativo)} de las trayectorias acaba con patrimonio negativo`
+          : r.entrada.prob < 50 ? "La entrada del piso es el gran obstáculo" : "Demasiado optimista ante un cisne negro",
       argumentos: [
         peor ? `Si llega el cisne «${CISNES[peor[0]]}», tu patrimonio central a 10 años varía ${peor[1] >= 0 ? "+" : ""}${eur(peor[1])}.` : "Ya has activado los tres cisnes negros: este es tu escenario de estrés.",
         p.zona.familia ? (emEdad ? `Te emanciparías hacia los ${emEdad} años; la media en España es de ${num(media, 1)} (Eurostat).` : `En 10 años no reúnes lo necesario para emanciparte (media española: ${num(media, 1)} años).`)
-          : r.entrada.prob >= 90 ? `Reúnes la entrada antes de 2036 en el ${num(r.entrada.prob, 0)} % de tus futuros.`
-          : `Solo el ${num(r.entrada.prob, 0)} % de tus futuros reúne la entrada antes de 2036: el resto sigue de alquiler.`,
+          : r.entrada.prob >= 90 ? `Reúnes la entrada antes de 2036 en el ${probTexto(r.entrada.prob)} de tus futuros.`
+          : `Solo el ${probTexto(r.entrada.prob)} de tus futuros reúne la entrada antes de 2036: el resto sigue de alquiler.`,
         `Tu escenario pesimista (P10) es ${eur(P10)}: es el que debes poder soportar, no el central.`,
       ],
       recomendacion: deficit ? ajuste : `Antes de comprometerte con una hipoteca, ten un colchón de 6 meses de gastos (≈ ${eur(6 * (GASTO_VIDA + (p.vivienda === "solo" ? p.zona.solo : p.zona.hab)))}).`,
@@ -209,8 +217,8 @@
         ahorro_pct: P.ahorroPct, inversion: PERFILES[P.inversion].nombre, salario_neto: P.sueldo, cisnes: Object.keys(CISNES).filter((k) => P.cisnes[k]).map((k) => CISNES[k]) },
       resultados: { p10: Math.round(r.p10.at(-1)), p50: Math.round(r.p50.at(-1)), p90: Math.round(r.p90.at(-1)),
         p50_sin_master: Math.round(A.master.sin.at(-1)), p50_con_master: Math.round(A.master.con.at(-1)),
-        anio_entrada: anioDeMes(r.entrada.mes), edad_entrada: r.entrada.mes ? P.edad + Math.ceil(r.entrada.mes / 12) : null, prob_entrada: Math.round(r.entrada.prob),
-        esfuerzo_vivienda_pct: r.esfuerzo == null ? null : Math.round(r.esfuerzo * 100),
+        anio_entrada: anioDeMes(r.entrada.mes), edad_entrada: r.entrada.mes ? P.edad + Math.ceil(r.entrada.mes / 12) : null, prob_entrada: r.entrada.prob,
+        esfuerzo_vivienda_pct: esfuerzoPct(r),
         edad_emancipacion: P.zona.familia && r.emancipacion.mes ? P.edad + Math.ceil(r.emancipacion.mes / 12) : (P.zona.familia ? null : P.edad),
         break_even_master: A.master.breakEven, precio_objetivo: Math.round(r.precioObjetivo) },
       macro: { euribor: m.euribor, tipo_hipotecario: m.hipotecas, inflacion: m.inflacion, edad_media_emancipacion_es: m.emancipacion, estado: estadoMacro },
@@ -222,7 +230,7 @@
     return txt === "" || !Number.isFinite(n) ? RAMAS[ramaId].sueldo : clamp(n, 0, 10000);
   }
 
-  const API = { RAMAS, ZONAS, PERFILES, VIVIENDA, CISNES, simular, analizar, sensibilidades, comite, anioDeMes, resumenIA, sueldoDe };
+  const API = { RAMAS, ZONAS, PERFILES, VIVIENDA, CISNES, simular, analizar, sensibilidades, comite, anioDeMes, resumenIA, sueldoDe, textoCompra };
   if (NODE) { module.exports = API; return; }
 
   /* ======================= Interfaz ======================= */
@@ -270,20 +278,20 @@
   function pintar(motivo = "plan") {
     P = leer();
     A = analizar(P, macroValores());
-    const r = A.res, aE = anioDeMes(r.entrada.mes), esf = r.esfuerzo == null ? null : r.esfuerzo * 100;
+    const r = A.res, aE = anioDeMes(r.entrada.mes), esf = esfuerzoPct(r);
     dibujar(cursorIdx);
     const em = r.emancipacion.mes ? P.edad + Math.ceil(r.emancipacion.mes / 12) : null;
     const emMedia = (M && M.emancipacion && M.emancipacion.valor) || 30.2;
     const kp = [
       [eur(r.p50.at(-1)), "Patrimonio P50 en 2036 (€ de hoy)"],
       [`${num(r.p10.at(-1) / 1000, 0)}k – ${num(r.p90.at(-1) / 1000, 0)}k €`, "Rango P10 – P90 en 2036"],
-      [aE ? `${aE} (${P.edad + Math.ceil(r.entrada.mes / 12)} años)` : "Después de 2036", `Entrada del piso (20 % + 10 %) · la reúne el ${num(r.entrada.prob, 0)} % de escenarios`],
+      [aE ? `${aE} (${P.edad + Math.ceil(r.entrada.mes / 12)} años)` : "Después de 2036", `Entrada del piso (20 % + 10 %) · la reúne el ${probTexto(r.entrada.prob)} de escenarios`],
       esf == null ? ["—", "Esfuerzo de vivienda: sin sueldo no se puede calcular"]
         : [`<span class="pill ${esf <= 30 ? "ok" : esf <= 35 ? "mid" : "bad"}">${num(esf, 0)} %</span>`,
           `Esfuerzo de vivienda (${P.vivienda === "compra" ? "hipoteca" : "alquiler " + (P.vivienda === "solo" ? "solo" : "compartido")}, % del sueldo neto)`],
     ];
     if (P.zona.familia) kp.push([em ? `${em} años` : "No en 10 años", `Edad de emancipación (España: ${num(emMedia, 1)})`]);
-    if (P.vivienda === "compra") kp.push([r.compra.mes ? String(anioDeMes(r.compra.mes)) : "No en 10 años", `Compra de vivienda · ${num(r.compra.prob, 0)} % de escenarios`]);
+    if (P.vivienda === "compra") kp.push([r.compra.mes ? String(anioDeMes(r.compra.mes)) : "No en 10 años", textoCompra(r.compra)]);
     $("#f-kpis").innerHTML = kp.map(([v, t]) => `<div class="kpi"><b>${v}</b><span>${t}</span></div>`).join("");
     const con = A.master.con.at(-1), sin = A.master.sin.at(-1), mx = Math.max(Math.abs(con), Math.abs(sin), 1);
     $("#f-master-cmp").innerHTML = `<div class="s-comparativa"><b>🎓 Con o sin máster (P50 en 2036)</b>
@@ -345,11 +353,11 @@
     if (P.master) (hitos[1] ||= []).push("Fin del máster");
     if (P.cisnes.paro) (hitos[3] ||= []).push("Cisne negro: 6 meses de paro");
     marca(r.entrada.mes, "Reúnes la entrada del piso (mediana)");
-    if (P.vivienda === "compra") marca(r.compra.mes, "Compra de vivienda (mediana)");
+    if (P.vivienda === "compra") marca(r.compra.mes, `Compra de vivienda (mediana solo entre quienes compran, el ${probTexto(r.compra.prob)} de los escenarios)`);
     if (P.zona.familia) marca(r.emancipacion.mes, "Te emancipas (mediana)");
     const filas = r.p50.map((v, y) => `<tr><td>${ANIO0 + y}</td><td class="n">${P.edad + y}</td><td class="n">${eur(r.p10[y])}</td><td class="n"><b>${eur(v)}</b></td><td class="n">${eur(r.p90[y])}</td><td>${(hitos[y] || []).join(" · ")}</td></tr>`).join("");
     const kp = [[eur(r.p50.at(-1)), "Patrimonio central (P50) en 2036"], [`${eur(r.p10.at(-1))} – ${eur(r.p90.at(-1))}`, "Rango P10 – P90"],
-      [anioDeMes(r.entrada.mes) || "Después de 2036", `Entrada del piso (${num(r.entrada.prob, 0)} % la logra)`], [r.esfuerzo == null ? "—" : `${num(r.esfuerzo * 100, 0)} %`, "Esfuerzo de vivienda (régimen elegido)"],
+      [anioDeMes(r.entrada.mes) || "Después de 2036", `Entrada del piso (${probTexto(r.entrada.prob)} la logra)`], [r.esfuerzo == null ? "—" : pct(esfuerzoPct(r), 0), "Esfuerzo de vivienda (régimen elegido)"],
       [eur(A.master.dif), "Efecto del máster a 10 años"], [A.master.breakEven || "—", "Año en que el máster se recupera"]];
     const ag = IA ? `<h2>Comité de 3 agentes</h2>${IA.agentes.map((a) => `<div class="s-ag"><b>${C.escH(a.rol)}</b>${a.titular ? ` — ${C.escH(a.titular)}` : ""}<ul>${a.argumentos.map((x) => `<li>${C.escH(x)}</li>`).join("")}</ul>${a.recomendacion ? `<i>${C.escH(a.recomendacion)}</i>` : ""}</div>`).join("")}<p><b>Veredicto:</b> ${C.escH(IA.consenso || "")}</p><p class="s-sub">${estadoIA.replace(/<[^>]+>/g, "")}</p>` : "";
     const fuentes = Object.values(m).map((x) => `<tr><td>${C.escH(x.nombre)}</td><td class="n">${num(x.valor, 2)}</td><td>${C.escH(x.periodo || "")}</td><td>${C.escH(x.fuente)}</td><td>${C.ROTULO[x.estado]}${x.fecha ? " " + x.fecha : ""}</td></tr>`).join("");

@@ -107,7 +107,7 @@ const onResize = (fn) => { let t; window.addEventListener("resize", () => { clea
    ROUTER: #inicio, #futuro, #radar-tfg, #negocio (experiencias en vivo), #p1..#p6 (anclas de los QR),
    #pN/sim (pestaña de simulación), #proyectos / #mas / #en-vivo (bloques de la portada) y #config (panel del stand)
    ===================================================================== */
-const ASSET_V = "20261219c";
+const ASSET_V = "20261219d";
 const inits = {}, simInits = {}, done = new Set();
 const VISTAS = /^(p[1-6]|futuro|radar-tfg|negocio)$/, ANCLAS = new Set(["mas", "proyectos", "en-vivo"]);
 function route() {
@@ -242,12 +242,13 @@ simInits.p1 = async () => {
         { name: "P5 (VaR 95 %)", color: COL.bad, data: q(0.05), dash: [6, 4] }, { name: "Capital inicial", color: COL.mut, data: qs.map(() => C), width: 1, dash: [3, 3] }] });
     const v95 = quant(f, 0.05), v99 = quant(f, 0.01), med = quant(f, 0.5);
     const tail = f.slice(0, Math.max(1, Math.floor(0.01 * N))), cvar = tail.reduce((a, b) => a + b, 0) / tail.length;
+    const resultado = (v) => v > C ? "ganancia" : v < C ? "pérdida" : "sin cambio";
     kpis($("#k1"), [
       [fmt(med) + " $", "Patrimonio mediano a 1 año"],
       ...(sin ? [[(med >= quant(sin.f, 0.5) ? "+" : "") + fmt(med - quant(sin.f, 0.5)) + " $", "Efecto del titular en la mediana"]] : []),
       [fmt((100 * f.filter((v) => v > C).length) / N, 1) + " %", "Probabilidad de ganar"],
-      [fmt(v95 - C) + " $", "VaR 95 % (pérdida)"],
-      [fmt(v99 - C) + " $", "VaR 99 % (pérdida)"],
+      [fmt(v95 - C) + " $", `VaR 95 % (${resultado(v95)})`],
+      [fmt(v99 - C) + " $", `VaR 99 % (${resultado(v99)})`],
       [fmt(cvar - C) + " $", "CVaR 99 % (cola)"],
     ]);
   };
@@ -376,8 +377,9 @@ simInits.p2 = async () => {
     $("#p2-leontief").innerHTML = `<div class="p2-caja"><b>ΔY = min(α·ΔK, β·ΔI<sub>doc</sub>, γ·ΔD<sub>eval</sub>) = ${m.dY >= 0 ? "+" : ""}${eurUAH(Math.round(m.dY))}/año</b>` +
       Object.entries(m.techos).map(([k, v]) => `<div class="p2-techo${k === m.limitante ? " limita" : ""}"><span>${NOMBRE[k]}${k === m.limitante ? " · <b>LIMITANTE</b>" : ""}</span>` +
         `<i style="width:${Math.max(2, (100 * Math.max(0, v)) / max)}%"></i><em>${v >= 0 ? "+" : ""}${eurUAH(Math.round(v))}</em></div>`).join("") +
-      `<p class="small">${m.limitante === "capital" ? "El capital es ahora el cuello de botella: sin aulas, laboratorios y equipos al día, la reforma docente no rinde." :
-        m.techos.capital > m.dY + 1 ? `Aunque el capital permitiría +${eurUAH(Math.round(m.techos.capital))}, el egresado solo mejora lo que deja el factor limitante: invertir solo en ladrillo choca contra ese techo (función de Leontief, sin sustitución).` :
+      `<p class="small">${m.techos.capital <= 0 ? "El capital útil no crece. La productividad del egresado queda limitada por el menor de los tres techos." :
+        m.limitante === "capital" ? "El capital es ahora el cuello de botella: sin aulas, laboratorios y equipos al día, la reforma docente no rinde." :
+        m.techos.capital > m.dY + 1 ? `El capital permitiría una mejora de ${eurUAH(Math.round(m.techos.capital))} al año, pero el factor limitante determina la variación efectiva (función de Leontief, sin sustitución).` :
           "Los tres factores están equilibrados: mejorar uno solo apenas cambia el resultado."}</p>` +
       `<p class="small mut">ΔK = ${m.dCapital >= 0 ? "+" : ""}${fmt(m.dCapital, 1)} puntos de capital útil (2031 frente a 2025) · gasto rígido en 2031: ${fmt(m.serie.at(-1).rigido, 1)} M€.</p></div>`;
     const pctUAH = (100 * m.salario) / Math.max(m.salario, SU.DATOS.salarioUC3M);
@@ -427,6 +429,11 @@ const MAGMA = ["#000004", "#1d1147", "#51127c", "#822681", "#b63679", "#e65164",
 function ramp(t) { t = Math.max(0, Math.min(1, t)) * (MAGMA.length - 1); const i = Math.floor(t), f = t - i, a = MAGMA[i], b = MAGMA[Math.min(i + 1, MAGMA.length - 1)];
   const h = (s, k) => parseInt(s.slice(1 + 2 * k, 3 + 2 * k), 16); return `rgb(${[0, 1, 2].map((k) => Math.round(h(a, k) + (h(b, k) - h(a, k)) * f)).join(",")})`; }
 const cuota = (P, r = 0.03, n = 30) => { const i = r / 12, N = n * 12; return (P * i) / (1 - Math.pow(1 + i, -N)); };
+const nivelEsfuerzo = (pct) => pct <= 35 ? "ok" : pct <= 45 ? "mid" : "bad";
+function mostrarEsfuerzo(pct) {
+  const umbral = pct > 45 ? 45 : 35;
+  return pct > umbral && pct < umbral + 0.005 ? `>${umbral} %` : fmt(pct, 2) + " %";
+}
 
 inits.p3 = async () => {
   await Promise.all([load("assets/p3_vivienda/distritos.js"), load("assets/p3_vivienda/viviendas.js")]);
@@ -451,9 +458,14 @@ simInits.p3 = async () => {
   $("#mapWrap").addEventListener("click", (e) => { const p = e.target.closest("path"); if (!p) return; sel.value = sel.value === p.dataset.i ? "-1" : p.dataset.i; run(); });
   sel.addEventListener("change", () => run());
   const rentaMedia = median(DI.renta.map((r) => r[0]).filter(Boolean));
-  let last = null, revFiltros = 0, nDictamen = 0;   // un dictamen solo vale para los filtros (y la petición) con que se pidió
+  let last = null, nDictamen = 0;
+  function renovarDictamen() {
+    // Tanto los filtros como una nueva petición invalidan la anterior y liberan su botón.
+    $("#b3ia").disabled = $("#b3iaTas").disabled = false;
+    return ++nDictamen;
+  }
   function invalidarDictamen(motivo) {
-    revFiltros++;
+    renovarDictamen();
     const box = $("#d3");
     if (!box.hidden) { box.hidden = true; box.textContent = ""; $("#p3iaModo").textContent = modoIA() + ` Has cambiado ${motivo}: vuelve a pedir el dictamen.`; }
   }
@@ -489,7 +501,7 @@ simInits.p3 = async () => {
       [m.length ? eur(mp) : "—", "Precio mediano"],
       [m.length ? eurM2(median(pm2)) : "—", "€/m² mediano"],
       [m.length ? fmt(mp / tu, 1) + " años" : "—", "Años de tu renta íntegra"],
-      [m.length ? `<span class="pill ${esf <= 35 ? "ok" : esf <= 45 ? "mid" : "bad"}">${fmt(esf, 0)} %</span>` : "—", "Esfuerzo hipotecario (umbral BdE 35 %)"],
+      [m.length ? `<span class="pill ${nivelEsfuerzo(esf)}">${mostrarEsfuerzo(esf)}</span>` : "—", "Esfuerzo hipotecario (umbral BdE 35 %)"],
     ]);
     const top = [...m].sort((x, y) => x[5] / x[3] - y[5] / y[3]).slice(0, 8);
     $("#t3top").innerHTML = top.length ? "<tr><th>Distrito</th><th>m²</th><th>Hab.</th><th>Precio</th><th>€/m²</th><th>Metro</th></tr>" +
@@ -499,7 +511,7 @@ simInits.p3 = async () => {
     const rank = med.map((v, i) => [v, i, by[i].length]).filter((x) => x[0] != null).sort((x, y) => x[0] - y[0]);
     last = { distrito: d >= 0 ? DI.nombres[d] : "toda la ciudad de Madrid", presupuesto: pre, m2: [a, b], n: m.length, precio_mediano: Math.round(mp) || 0,
       eur_m2_mediano: Math.round(median(pm2)) || 0, renta_hogar: tu, renta_media_zona_ine: rentaZona, anios_renta: +(mp / tu).toFixed(1) || 0,
-      esfuerzo_hipotecario_pct: Math.round(esf) || 0, mas_asequibles: rank.slice(0, 3).map(([v, i, c]) => ({ distrito: DI.nombres[i], eur_m2: Math.round(v), ofertas: c })),
+      esfuerzo_hipotecario_pct: esf || 0, mas_asequibles: rank.slice(0, 3).map(([v, i, c]) => ({ distrito: DI.nombres[i], eur_m2: Math.round(v), ofertas: c })),
       moran_I: +V.moran[0] };
   }
   sliders([["s3pre", "o3pre", eur], ["s3min", "o3min", (v) => v + " m²"], ["s3max", "o3max", (v) => v + " m²"], ["s3ren", "o3ren", eur]], run);
@@ -535,8 +547,8 @@ simInits.p3 = async () => {
   }
   /* Dictamen de la búsqueda (datos) o de una tasación concreta (datos + tasacion), con la regla de los 6 s */
   async function dictamen(datos, btn) {
-    const box = $("#d3"), yo = revFiltros, n = ++nDictamen, API = apiP3();
-    const vigente = () => yo === revFiltros && n === nDictamen;    // ni filtros nuevos ni una petición más reciente
+    const box = $("#d3"), n = renovarDictamen(), API = apiP3();
+    const vigente = () => n === nDictamen;
     $("#p3iaModo").textContent = modoIA();
     box.hidden = false;
     if (!datos || (!datos.n && !datos.tasacion)) { box.textContent = dictamenLocal(datos); return; }   // 0 viviendas: se resuelve aquí, sin IA
@@ -555,7 +567,7 @@ simInits.p3 = async () => {
       const tarde = await ia;
       if (!vigente() || box.hidden) return;
       if (tarde.txt) box.textContent = tarde.txt + "\n\n(llegó después del dictamen local)";
-    } finally { if (n === nDictamen) btn.disabled = false; }
+    } finally { if (vigente()) btn.disabled = false; }
   }
   $("#b3ia").onclick = () => dictamen(last, $("#b3ia"));
 
@@ -613,11 +625,11 @@ function dictamenLocal(s) {
   const alt = s.mas_asequibles.map((x) => `${x.distrito} (${eurM2(x.eur_m2)}, ${miles.format(x.ofertas)} ofertas)`).join(", ");
   if (!s.n) return `📋 Dictamen local\n\nCon ${eur(s.presupuesto)} y entre ${s.m2[0]} y ${s.m2[1]} m² no hay ninguna vivienda en ${s.distrito}. ` +
     `Prueba a subir el presupuesto o a reducir la superficie mínima. El mercado de Madrid tiene un fuerte gradiente centro-periferia: alejarse de Sol abarata el m² de forma notable.`;
-  const v = s.esfuerzo_hipotecario_pct <= 35 ? "ASEQUIBLE ✅" : s.esfuerzo_hipotecario_pct <= 45 ? "EXIGENTE ⚠️" : "NO ASEQUIBLE ❌";
+  const v = { ok: "ASEQUIBLE ✅", mid: "EXIGENTE ⚠️", bad: "NO ASEQUIBLE ❌" }[nivelEsfuerzo(s.esfuerzo_hipotecario_pct)];
   return `📋 Dictamen local (sin IA externa)\n\nVeredicto: ${v}\n\n` +
     `• Encajan ${miles.format(s.n)} viviendas en ${s.distrito}, con un precio mediano de ${eur(s.precio_mediano)} (${eurM2(s.eur_m2_mediano)}).\n` +
     `• Con una renta de ${eur(s.renta_hogar)} al año, la vivienda mediana equivale a ${fmt(s.anios_renta, 1)} años de renta íntegra.\n` +
-    `• Una hipoteca del 80 % a 30 años al 3 % supone un esfuerzo del ${s.esfuerzo_hipotecario_pct} % de tu renta mensual (el Banco de España recomienda no pasar del 35 %).\n` +
+    `• Una hipoteca del 80 % a 30 años al 3 % supone un esfuerzo del ${mostrarEsfuerzo(s.esfuerzo_hipotecario_pct)} de tu renta mensual (el Banco de España recomienda no pasar del 35 %).\n` +
     (alt ? `• Distritos más asequibles con oferta que encaja: ${alt}.\n` : "") +
     `• Los precios están muy agrupados en el espacio (I de Moran = ${fmt(s.moran_I, 3)}): los distritos vecinos de una zona barata suelen ser también baratos.\n\n` +
     `Recuerda: no incluye la entrada (~20 %) ni los impuestos (~10 %).`;
@@ -655,7 +667,7 @@ simInits.p4 = async () => {
     carts.forEach((c, i) => {
       const pos = carts.map((k) => k.p);
       let best = c.p, bs = shares(pos)[i];
-      // solo se mueve si gana al menos MIN_GAIN bañistas (pequeño coste de moverse): así se detecta el equilibrio
+      // solo se mueve si gana al menos MIN_GAIN bañistas en alguno de los desplazamientos probados
       // mira un poco más lejos (1 %, 3 % y 10 %) para no atascarse en zonas vacías, pero avanza de paso en paso
       const base = bs;
       [-0.1, -0.03, -DELTA, DELTA, 0.03, 0.1].forEach((dlt) => { const t = pos.slice(); t[i] = wrap(c.p + dlt); const s = shares(t)[i];
@@ -728,9 +740,9 @@ simInits.p4 = async () => {
       return `<div style="width:${pct}%;background:${COLS[i]}">${label}</div>`;
     }).join("");
     $("#st4").innerHTML = carts.length < 2 ? "Añade al menos <b>2 carritos</b> tocando el dibujo." :
-      `Paso ${steps} · ${stable ? "<b style='color:#3ddc97'>Equilibrio: ningún carrito gana moviéndose</b>" : steps >= MAX_STEPS ? "Ciclo dinámico (sin equilibrio estático tras 250 pasos): los rivales persiguen o rodean al líder" : "los carritos buscan más clientes…"}` +
+      `Paso ${steps} · ${stable ? "<b style='color:#3ddc97'>Sin mejora en los movimientos probados</b>" : steps >= MAX_STEPS ? "Ciclo dinámico (sin estabilizarse tras 250 pasos)" : "los carritos buscan más clientes…"}` +
       (mode === "h" && carts.length === 2 ? " · Óptimo social: ¼ y ¾" : "") +
-      (mode === "s" && stable && dist === "u" ? " · En Salop, sin precios y con bañistas repartidos uniformemente, cualquier punto entre tus dos vecinos da la misma cuota." : "");
+      (mode === "s" && stable && dist === "u" ? " · En el Salop teórico con mercado cubierto, demanda uniforme y precios y calidades iguales, la cuota es constante entre dos vecinos fijos." : "");
     extras(pos);
   }
   /* Métricas en vivo + tarjetas de Salop (costes fijos) y Cournot */
@@ -743,11 +755,12 @@ simInits.p4 = async () => {
       [alc >= 1 ? "toda la playa" : fmt(alc * 100, 1) + " % playa", "Lo máximo que camina un bañista"],
     ]);
     const t = o.t, F = +$("#s4f").value, S = A.salop({ t, F, c: COSTE_MG });
-    $("#r4salop").innerHTML = `<div class="kpis"><div class="kpi"><b>${S.nL}</b><span>Carritos con libre entrada (n* = √(t/F) = ${fmt(S.nLibre, 2)})</span></div>` +
+    $("#r4salop").innerHTML = `<p class="small mut">Estas fórmulas suponen mercado cubierto (todos compran) y simetría (carritos idénticos y equidistantes, bañistas repartidos uniformemente).</p>` +
+      `<div class="kpis"><div class="kpi"><b>${S.nL}</b><span>Carritos con libre entrada (n* = √(t/F) = ${fmt(S.nLibre, 2)})</span></div>` +
       `<div class="kpi"><b>${S.nO}</b><span>Óptimo social (n° = ½·√(t/F) = ${fmt(S.nOptimo, 2)})</span></div>` +
       `<div class="kpi"><b>${fmt(S.precio, 2)} €</b><span>Precio de equilibrio c + t/n</span></div><div class="kpi"><b>${fmt(S.perdida, 3)}</b><span>Pérdida de bienestar (costes de más)</span></div></div>` +
       (S.nL <= S.nO ? `<p class="small mut">Con costes fijos tan altos solo es viable 1 carrito, que coincide con el óptimo social entero.</p>`
-        : `<p class="small mut">Con libre entrada entran carritos hasta que el beneficio t/n² − F llega a cero: el mercado acaba con el doble de carritos de los que minimizan costes fijos + transporte (F·n + t/4n).</p>`);
+        : `<p class="small mut">Entran carritos hasta que uno más haría negativo el beneficio t/n² − F. En el modelo continuo, la libre entrada da el doble de carritos que el óptimo social.</p>`);
     $("#b4libre").textContent = S.nL > 8 ? `Colocar 8 carritos (con libre entrada serían ${S.nL}; el paseo dibuja 8 como máximo)`
       : S.nL === 1 ? "Colocar el único carrito de libre entrada" : `Colocar los ${S.nL} carritos de libre entrada`;
     const n = Math.max(1, pos.length), Cn = A.cournot({ n, v: o.v, c: COSTE_MG, N: NC }), Mo = A.cournot({ n: 1, v: o.v, c: COSTE_MG, N: NC });
@@ -872,7 +885,7 @@ simInits.p6 = async () => {
   }
   const chipCita = (id, F) => { const f = F.find((x) => x.id === id), u = f && doiSeguro(f.doi); return `<span class="m6-cita ${f && f.verificada ? "ok" : "mid"}" title="${esc(f ? f.titulo : id)}">${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(id)}</a>` : esc(id)}</span>`; };
   const NOMBRE_AREA = { teoria: "📖 Teoría", cuantitativo: "📊 Cuantitativo", riesgos: "🛡️ Riesgos" };
-  function etapas(cfg, res) {
+  function etapas(cfg, res, conIA) {
     const F = cfg.fuentes, a = res.auditoria, d = res.direccion, c = res.carta;
     const e1 = `<h4><span class="m6-nivel">Nivel 1</span> Socio Director · planificación top-down</h4><p><b>Objetivo:</b> ${esc(d.objetivo)}</p>` +
       `<ul class="m6-lista">${d.hipotesis.map((h) => `<li>${esc(h)}</li>`).join("")}</ul>` +
@@ -895,8 +908,9 @@ simInits.p6 = async () => {
         : `<p class="note">0 despidos. ${a.control_duro === "desactivado" ? "El control duro estaba apagado." : a.control_duro === "con incidencias" ? "Se bloquearon incidencias sin relevar a ningún agente." : "Faltan fuentes verificadas para completar el control."}</p>`);
     const nota = (v, t) => `<div class="m6-nota"><b>${v === null ? "—" : fmt(v, 2)}</b><span>${t}</span></div>`;
     const e4 = `<h4><span class="m6-nivel">Nivel 4</span> Carta de opinión · ${c.nota_coauditor === null ? "auditoría simple" : "doble auditoría"}</h4>` +
-      `<div class="m6-notas">${nota(c.nota_socio, "Socio de Calidad (nube)")}${c.nota_coauditor === null ? `<div class="m6-nota off"><b>—</b><span>Co-Auditor apagado</span></div>` : nota(c.nota_coauditor, "Co-Auditor independiente (local)")}` +
+      `<div class="m6-notas">${nota(c.nota_socio, "Socio de Calidad")}${c.nota_coauditor === null ? `<div class="m6-nota off"><b>—</b><span>Co-Auditor apagado</span></div>` : nota(c.nota_coauditor, "Co-Auditor")}` +
       `${c.discrepancia === null ? "" : `<div class="m6-nota dif"><b>${fmt(c.discrepancia, 2)}</b><span>Discrepancia exacta</span></div>`}</div>` +
+      (c.nota_coauditor === null ? "" : `<p class="small mut">${conIA ? "La IA generó ambas notas en la misma respuesta didáctica." : "El respaldo calculó ambas notas por fórmula."}</p>`) +
       `<ul class="m6-lista">${c.observaciones.map((o) => `<li>${esc(o)}</li>`).join("")}</ul>`;
     const e5 = `<h4><span class="m6-nivel">Fase 5</span> Matriz de trazabilidad y defensa ante el tribunal</h4><div style="overflow-x:auto"><table class="m6-matriz"><tr><th>Hallazgo</th><th>Fuente</th><th>Estado</th></tr>` +
       res.matriz.map((h) => `<tr><td>${esc(h.texto)}</td><td>${h.fuente ? chipCita(h.fuente, F) : h.fuente_no_verificable ? `<span class="m6-cita bad">⚠️ ${esc(h.fuente_no_verificable)}</span>` : '<span class="mut">—</span>'}</td>` +
@@ -913,7 +927,7 @@ simInits.p6 = async () => {
       : esc(info.texto || (ST.RESPALDO && ST.RESPALDO[info.respaldo]) || "⚙️ Respaldo determinista con las mismas reglas que el servidor.");
     defensa = res.tribunal.map(() => null);
     cont.innerHTML = `<p class="s-origen">${origen}</p>`;
-    const piezas = etapas(cfg, res);
+    const piezas = etapas(cfg, res, !!info.ia);
     for (let i = 0; i < piezas.length; i++) {
       if (yo !== pintura) return;
       cont.insertAdjacentHTML("beforeend", `<section class="m6-etapa">${piezas[i]}</section>`);

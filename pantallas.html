@@ -8,12 +8,11 @@
 const BASE_URL = "https://estrella8124.github.io/AI_Flu_Project/";  // URL pública (GitHub Pages, con / final). También: ?base=https://...
 /* Si la página ya se sirve por https desde un dominio público (p. ej. otra copia publicada), los QR apuntan a ese mismo sitio;
    en local (file://, http://localhost, 127.0.0.1) y al exportar se usa BASE_URL. */
-/* Servidor del stand (túnel cloudflared). Si se indica (aquí o con ?api=https://...), los QR llevan ?api= y los móviles
-   que escanean quedan conectados a la IA del stand sin configurar nada. */
+/* Los QR usan el Worker institucional de la web. Configura los túneles desde #config en cada móvil. */
 const API_STAND_URL = "";
 const CONFIG = {
   titulo: "Análisis Económico con IA · UAH",
-  fecha: "Diciembre 2026",                  // ← editable
+  fecha: "",                                // ← editable
   lugar: "Facultad de Económicas",           // ← editable
   escanea: "Escanea: pruébalo con tu caso",  // ← editable (cuenta para el límite de 15 palabras)
   segundos: 10,                              // duración de cada diapositiva
@@ -89,11 +88,11 @@ const SLIDES = [
     vis: `<div class="stack"><img class="white" src="${A}p2_uah/fig1_presupuesto_uah_L_K_mantenimiento.webp"><img class="white" src="${A}p2_uah/fig4_evaluacion_impacto_DiD_escenarios.webp"></div>` },
   { id: "p3", ancla: "#p3", chip: "6.141 viviendas reales", q: "¿Qué piso de Madrid puedes pagar con tu sueldo?", cta: "Escanea y explora",
     vis: `<img src="${A}p3_vivienda/mapa_precio_m2.webp" style="height:100%;object-fit:contain">` },
-  { id: "p4", ancla: "#p4", chip: "Hotelling y Salop", q: "¿Por qué dos heladerías acaban siempre juntas?", cta: "Escanea y simula",
+  { id: "p4", ancla: "#p4", chip: "Hotelling y Salop", q: "¿Por qué dos heladerías acaban juntas?", cta: "Escanea y simula",
     vis: `<img class="white" src="${A}p4_abm/hotelling_convergencia.webp">` },
   { id: "p5", ancla: "#p5", chip: "20 juegos jugables", q: "¿Puede una IA programar un videojuego contigo?", cta: "Escanea y juega",
     vis: `<img src="${A}p5_juegos/captura_aula_arcade.webp" style="width:100%">` },
-  { id: "p6", ancla: "#p6", chip: "Metasistema multiagente v6.0", q: "¿Y si 11 agentes IA auditaran un TFG?", cta: "Escanea y simula",
+  { id: "p6", ancla: "#p6", chip: "Metasistema multiagente v6.0", q: "¿Y si 11 agentes (6 modelos) auditaran un TFG?", cta: "Escanea y simula",
     vis: `<img class="white" src="${A}p6_metasistema/v6_grafico_1.webp" style="width:100%"><img class="inset br white" src="${A}p6_metasistema/v6_grafico_3.webp">` },
 ];
 
@@ -122,7 +121,7 @@ const html = SLIDES.map((s, i) => {
       .map((f) => `<img src="${A}${f}.webp">`).join("");
     const [t1, t2] = CONFIG.titulo.split("·");
     return `<section class="slide cover" data-i="${i}"><div class="mosaic">${mos}</div>
-      <div><h1>${t1.trim()}${t2 ? `<br><span>${t2.trim()}</span>` : ""}</h1><div class="meta">${CONFIG.fecha} · ${CONFIG.lugar}</div></div>
+      <div><h1>${t1.trim()}${t2 ? `<br><span>${t2.trim()}</span>` : ""}</h1><div class="meta">${[CONFIG.fecha, CONFIG.lugar].filter(Boolean).join(" · ")}</div></div>
       <div>${qr(enlace(""))}<div class="scan">${CONFIG.escanea}</div></div></section>`;
   }
   return `<section class="slide ${s.estrella ? "estrella " + s.estrella : ""}" data-i="${i}">${s.estrella ? '<div class="vivo" title="En vivo"></div>' : ""}<div class="txt"><span class="chip">${s.chip}</span><div class="q">${s.q}</div>

@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#070a14">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧮</text></svg>">
-<link rel="stylesheet" href="styles.css?v=20261219c">
+<link rel="stylesheet" href="styles.css?v=20261219d">
 <script>
   /* Servidor del stand para el recuento exacto (POST /api/tokens). Mismo criterio que index.html:
      #config guardado en el móvil / ?api= institucional  >  API_STAND_URL  >  DEFAULT_API_STAND (Worker 24/7)  >  sin servidor.
@@ -16,9 +16,9 @@
   const API_STAND_URL = "";
   const DEFAULT_API_STAND = "https://aiflu-stand.aiflu-uah.workers.dev";
 </script>
-<script src="../../assets/js/api_stand.js?v=20261219c" defer></script>
-<script src="tokendiet.js?v=20261219c" defer></script>
-<script src="app.js?v=20261219c" defer></script>
+<script src="../../assets/js/api_stand.js?v=20261219d" defer></script>
+<script src="tokendiet.js?v=20261219d" defer></script>
+<script src="app.js?v=20261219d" defer></script>
 </head>
 <body>
 <header class="cab">
@@ -65,7 +65,7 @@
     <label class="check"><input type="checkbox" id="repetir"> Repetir petición y contexto al principio de cada parte</label>
     <div class="fila-botones">
       <button type="button" id="b-limpiar" class="btn fantasma peq">Limpiar</button>
-      <span class="ayuda">Se usa en los mensajes y en la ficha de contexto. Se guarda solo en este navegador.</span>
+      <span class="ayuda">Este navegador guarda ambos campos para los mensajes y la ficha de contexto. Si pides la medición exacta, también se envían para contar sus tokens.</span>
     </div>
   </section>
 
@@ -151,7 +151,7 @@
       <h2 id="t-exacto">🎯 Recuento exacto</h2>
       <button type="button" id="b-exacto" class="btn ancho">Medir tokens exactos con Gemini</button>
       <p class="ayuda" id="exacto-msg">Usa el contador oficial de Google (countTokens) a través del servidor del stand: no necesitas clave y no gasta tokens de generación.</p>
-      <p class="ayuda aviso-priv">Al medir, el texto optimizado viaja al servidor del stand y a Google solo para contarlo; el servidor guarda únicamente el número.</p>
+      <p class="ayuda aviso-priv">La medición exacta envía el texto optimizado, tu petición y el contexto que hayas introducido al servidor del stand y a Google. Con tu propia clave se envían directamente a Google. La estimación local se hace en tu navegador.</p>
       <details class="byok">
         <summary>Usar mi propia clave de Google AI Studio</summary>
         <p class="ayuda">Para textos de más de 64 KB o para contar imágenes, audio y vídeo exactos. La clave va directa de tu navegador a Google, no se envía al stand y solo vive en la memoria de esta pestaña (no se guarda).</p>

@@ -432,8 +432,11 @@
     const err = Object.fromEntries(claves.map((k, i) => [k, res[i].status === "rejected" ? res[i].reason : null]));
     // respaldo offline para los ejemplos (por coincidencia exacta o por palabras clave si falló la red)
     const ej = ejemploDe(tema), off = ej && ["oa", "anios", "aire", "boe"].some((k) => !ok[k]) ? await C.offline() : null, snap = off && off.radar && off.radar[ej.id];
+    if (yo !== consultaActual) return;
     const usar = (k, campo) => { if (ok[k] || !snap || !snap[campo]) return; ok[k] = { datos: snap[campo], estado: "offline", consultado: new Date(snap.consultado.replace(" ", "T")) }; };
     usar("oa", "openalex"); usar("anios", "por_anio"); usar("aire", "openaire"); usar("boe", "boe");
+    const otroTema = snap && plano(ej.tema) !== plano(tema) && Object.values(ok).some((v) => v?.estado === "offline");
+    const aviso = otroTema ? `<strong role="status">⚠️ Los datos bibliográficos y legales de respaldo muestran un ejemplo ilustrativo de otro tema («${escH(ej.tema)}») por coincidencia parcial de palabras.</strong>` : "";
     const fechaDe = (x) => (x && x.consultado ? x.consultado : hoy);
     const oa = ok.oa ? parseOpenAlex(ok.oa.datos, fechaDe(ok.oa)) : [];
     const oa2 = ok.oa2 ? parseOpenAlex(ok.oa2.datos, fechaDe(ok.oa2), "OAen") : [];
@@ -446,10 +449,11 @@
     const anios = ok.anios ? porAnio(ok.anios.datos) : null;
     // publicaciones y BOE ya: las series se pintan como «cargando» y se completan en paralelo (corte de 8 s a offline)
     const series = idsSeries.map((id) => ({ ...baseSerie(id), es: null, estado: "cargando" }));
-    R = { yo, tema, ambito, regs, leyes, series, anios, hoy, fuentes: ok, ms: performance.now() - t0, preguntas: null, origenPreguntas: "" };
+    R = { yo, tema, ambito, regs, leyes, series, anios, temaAnios: otroTema && ok.anios?.estado === "offline" ? ej.tema : tema,
+      hoy, fuentes: ok, ms: performance.now() - t0, preguntas: null, origenPreguntas: "" };
     G = null; $("#r-ficha").hidden = true;
     const est = (k, nombre, n) => ok[k] ? C.badge(ok[k].estado, `${nombre}: ${n}${ok[k].estado === "offline" ? " · ref. offline " + C.fechaOffline(off) : ""}`) : C.badge("error", `${nombre}: sin respuesta (${(err[k] && err[k].message) || "error"})`);
-    const estados = () => est("oa", "OpenAlex", oaTodos.length) + est("aire", "OpenAIRE", aire.length) + est("boe", "BOE", leyes.length) +
+    const estados = () => aviso + est("oa", "OpenAlex", oaTodos.length) + est("aire", "OpenAIRE", aire.length) + est("boe", "BOE", leyes.length) +
       R.series.map((s) => C.badge(s.estado === "error" ? "error" : s.estado, `${s.fuenteNombre}: ${s.codigo}`)).join("") + C.badge("vivo", `⏱ ${num(R.ms / 1000, 1)} s`);
     $("#r-estado").innerHTML = estados();
     $("#r-go").disabled = false;
@@ -478,16 +482,19 @@
   }
   function dibujarAnios() {
     const anios = R && R.anios;
-    if (anios) C.barras($("#r-anios"), { etiquetas: anios.anios.map(String), valores: anios.valores, resaltar: (i) => anios.anios[i] >= 2024 });
+    const cv = $("#r-anios");
+    cv.hidden = !anios;
+    if (!anios) { cv.getContext("2d").clearRect(0, 0, cv.width, cv.height); return; }
+    C.barras(cv, { etiquetas: anios.anios.map(String), valores: anios.valores, resaltar: (i) => anios.anios[i] >= 2024 });
   }
   function pintar() {
     const { regs, leyes, anios } = R;
     $("#r-res").hidden = false;
     pintarKpis();
     dibujarGrafo();
+    dibujarAnios();
     if (anios) {
-      dibujarAnios();
-      $("#r-anios-nota").textContent = `Fuente: OpenAlex · obras que coinciden con la búsqueda por año de publicación · consultado ${fecha(R.fuentes.anios.consultado)}${R.fuentes.anios.estado === "offline" ? " (referencia offline)" : ""}.`;
+      $("#r-anios-nota").textContent = `Fuente: OpenAlex · obras sobre «${R.temaAnios}» por año de publicación · consultado ${fecha(R.fuentes.anios.consultado)}${R.fuentes.anios.estado === "offline" ? " (referencia offline)" : ""}.`;
     } else { $("#r-anios-nota").textContent = "OpenAlex no respondió: sin recuento por años."; }
     $("#r-lista").innerHTML = [...regs, ...leyes].map(ficha).join("") || `<p class="mut">No se encontraron fuentes. Prueba con otras palabras o con el ámbito Global.</p>`;
     pintarSeries();

@@ -1,6 +1,15 @@
+**[Abrir la web pública de AI Flu Project](https://estrella8124.github.io/AI_Flu_Project/)**
+
 # AI Flu Project · Análisis Económico con IA (UAH)
 
 Web móvil, pantallas en bucle, servidor del stand y exportación para presentar en la facultad **3 experiencias en vivo** para estudiantes de cualquier carrera y **6 proyectos reales** de la asignatura.
+
+## Paquete de entrega
+
+- **`1_Pantallas_UAH/`** contiene los materiales para proyectar en la facultad. El MP4 de una hora reproduce 36 ciclos de 100 segundos. También puedes abrir el HTML autónomo sin conexión, usar el PowerPoint o proyectar los PNG. Para visitar la web pública desde los QR, el móvil necesita conexión.
+- **`2_Proyecto_y_Evaluacion/`** reúne la web, los simuladores, las demos, el código del servidor y del Worker, la documentación y las pruebas para evaluar el proyecto.
+
+Por seguridad, el ZIP excluye `.env_stand` y `wrangler.toml`, que contienen configuración privada del entorno local y de Cloudflare. La plantilla `.env_stand.example` permite preparar el servidor sin distribuir claves.
 
 ## Qué hay en la carpeta
 
@@ -10,6 +19,9 @@ Web móvil, pantallas en bucle, servidor del stand y exportación para presentar
 | `assets/js/stand/` | Código de las experiencias en vivo (`core.js`, `futuro.js`, `radar.js`, `negocio.js`), cargado solo al entrar en cada una. |
 | `assets/js/proyectos/` | Simuladores de los proyectos reales, cargados al abrir cada simulador y testables en Node: `multimodal_sim.js` (`#p1`), `uah_sim.js` (`#p2`), `vivienda_sim.js` (`#p3`), `abm_sim.js` (`#p4`) y `metasistema_sim.js` (`#p6`). Estilos en `assets/css/proyectos.css`; artículos reales de respaldo del `#p6` en `assets/p6_metasistema/fuentes_offline.js`. |
 | `demos/contador-tokens/` | **TokenDiet + Contador de Tokens para Gemini**: prepara tablas y documentos para Gemini **100 % en el navegador** y mide los tokens exactos con `/api/tokens`. El motor (`tokendiet.js`) no usa DOM ni red y se prueba en Node. |
+| `demos/scientia.html` | Laboratorio de cienciometría Scientia · RefLab. |
+| `demos/aula-arcade.html` | Aula Arcade reúne los 20 juegos de la clase. |
+| `export/` | Diez capturas de 1920 × 1080 en `pantallas_png/`, presentación PowerPoint, vídeos de 100 segundos y una hora, y HTML autónomo con imágenes y QR integrados. |
 | `assets/stand/offline_snapshot.js` | «Referencia offline»: último respaldo de todas las fuentes (se regenera con `tools/preparar_stand_offline.py`). |
 | `pantallas.html` | Bucle 1920×1080: **10 diapositivas de 10 s** (portada, 3 experiencias en vivo y 6 proyectos), máx. 15 palabras y QR reales. Teclas ← → y `f`. |
 | `exportar_pantallas.py` | Genera `export/pantallas_png/*.png`, `export/AI_Flu_Pantallas.pptx` y `.mp4` en una carpeta temporal, comprueba las 15 palabras y **lee los 10 QR** (obligatorio: sin lector `zxing-cpp` o con un QR fallido aborta). Solo si todo pasa sustituye lo que hay en `export/`. |
@@ -19,7 +31,7 @@ Web móvil, pantallas en bucle, servidor del stand y exportación para presentar
 | `.env_stand.example` | Plantilla de claves **desechables** del stand (copiar como `.env_stand`). |
 | `tests_stand/` | Tests del servidor (pytest) y del frontend (`node --test`). |
 | `tools/` | `preparar_assets.py` (recursos de los 6 proyectos; paso `p6v6`), `preparar_stand_offline.py` (conserva el último dato válido de cada fuente y escribe de forma atómica), `capturar_estrellas.py`, `servir_local.py`. |
-| `cloudflare_worker.js` + `wrangler.toml` | **Edición Universidad (24/7 sin ordenador):** el mismo backend en Cloudflare Workers gratis (mismas rutas, cascada de 8 proveedores de IA gratuitos con Workers AI de respaldo, caché y límites). Guía: [`DESPLIEGUE_CLOUDFLARE.md`](DESPLIEGUE_CLOUDFLARE.md). La web lo usa al abrirse: `DEFAULT_API_STAND` en `index.html` apunta al Worker institucional `https://aiflu-stand.aiflu-uah.workers.dev`. |
+| `cloudflare_worker.js` | El Worker institucional ofrece las mismas rutas, con ocho proveedores de IA, Workers AI de respaldo, caché y límites. La web lo usa por defecto. Consulta la [guía de despliegue](DESPLIEGUE_CLOUDFLARE.md) para configurar tu propia instancia. |
 
 Proyectos reales (`#p1`…`#p6`): dashboard multimodal, financiación de la UAH, vivienda espacial en Madrid, ABM Hotelling/Salop, videojuegos con IA (**Aula Arcade**, 20 juegos de la clase) y **Metasistema multiagente**.
 
@@ -32,7 +44,7 @@ Cada proyecto conserva sus gráficos y resultados y añade un simulador fiel a s
 - **`#p3` · Vivienda en Madrid.** Mapa de 21 distritos, filtros y dictamen IA en 6 s, más el **Tasador Hedónico Rápido: ¿está caro o barato?**: regresión hedónica (MCO en logaritmos sobre las 6.141 ofertas reales, R² ≈ 0,86) que da el precio justo con intervalo, la desviación del precio pedido (*Infravalorado / En precio / Sobrevalorado* con |z| > 1) y su posición en el distrito; la tasación se puede mandar al dictamen IA (`tasacion` en `/api/vivienda`).
 - **`#p4` · ABM Hotelling / Salop.** Playa y círculo con **precio de reserva** (el mercado no siempre se cubre), diferenciación por **calidad**, coste de transporte, métricas en vivo (cuotas, clientes perdidos, distancia media caminada), **Salop con costes fijos** (número de empresas con libre entrada √(t/F) frente al óptimo social ½·√(t/F) y pérdida de bienestar) y tarjeta comparativa con **Cournot**.
 - **`#p5` · Videojuegos con IA.** Presentación móvil de **Aula Arcade** (20 juegos hechos con IA por la clase, por categorías) con acceso directo a `demos/aula-arcade.html`.
-- **`#p6` · Metasistema multiagente.** La pestaña «📊 Nuestros resultados» mantiene las métricas reales de la ejecución v6.0. El simulador encarga un trabajo a la firma: tema libre o rápido (*Vivienda en España 1945–2026*, *Impacto de la IA en banca europea*, *Transición energética y pymes*), Universidad/Rama, Enfoque y 3 interruptores reales (**Memoria de la Firma**, **Control Duro de DOIs** con OpenAlex en vivo y **Co-Auditor Independiente**). «Lanzar encargo multiagente» muestra la traza de los 4 niveles + la fase 5: Socio Director, Analistas Junior que solo citan IDs/DOIs reales, Revisor Senior + Socio de Calidad/RRHH con **Acta de Despido y Contratación**, Carta de Opinión con doble auditoría y discrepancia exacta, matriz de trazabilidad VERIFICADA/A REVISAR y simulador de tribunal. `/api/metasistema` valida en el servidor que ninguna cita salga de la lista de fuentes; sin IA en 6 s (o sin red) se usa un motor determinista con las mismas reglas, sustituido si la IA llega después.
+- **`#p6` · Metasistema multiagente.** «📊 Nuestros resultados» recoge la ejecución v6.0 con 11 agentes, 6 modelos LLM y un coauditor local independiente. En el simulador puedes elegir tema, universidad o rama y enfoque, y activar la memoria de la firma, el control de DOI con OpenAlex y el Co-Auditor. «Lanzar encargo multiagente» muestra la dirección del trabajo, el análisis, la revisión, el acta de contratación y despido, la carta de opinión, la trazabilidad de las fuentes y el tribunal. La IA genera las notas del Socio y del Co-Auditor en una misma respuesta didáctica. `/api/metasistema` verifica las citas contra la lista de fuentes. Si la IA tarda más de 6 segundos, el respaldo calcula las notas por fórmula hasta que llegue la respuesta.
 
 ## TokenDiet + Contador de Tokens para Gemini
 
@@ -40,9 +52,9 @@ Cada proyecto conserva sus gráficos y resultados y añade un simulador fiel a s
 
 - **Entrada:** `.csv`/`.tsv`, `.xlsx`/`.xls` (SheetJS), `.json`/JSON Lines, `.txt`/`.md`, `.pdf` (PDF.js), `.docx`, HTML, notebooks, código o texto/celdas pegados. Las librerías se cargan desde CDN con **versión fija y SRI**, solo cuando hacen falta.
 - **Configuración fiel a TokenDiet:** plan de Gemini (Gratis 32K, Pro/Plus, AI Studio 1M, Cuaderno/NotebookLM) y destino (chat o cuaderno), máximo de tokens por parte editable, salida `.txt` compacta o `.csv` pura; compresión de tablas (decimales, leyenda de textos repetidos, columnas constantes como nota, filas duplicadas, selección de columnas, filtro genérico por columna/valor y orden por tabla) y de documentos (ultra-compacto, líneas y cabeceras repetidas).
-- **«Tu petición» y «Contexto»** empiezan vacíos (solo un ejemplo académico genérico como marcador) y se guardan únicamente en el `localStorage` del visitante, con botón «Limpiar».
+- **«Tu petición» y «Contexto»** empiezan vacíos y se guardan en el `localStorage` del visitante hasta que pulsa «Limpiar». La medición exacta también envía estos campos al stand y a Google o, si usas tu propia clave, directamente a Google.
 - **Resultados en 4 pestañas:** cómo enviarlo a Gemini (con el aviso de memoria del plan, tabla de partes y mensajes Método A/B copiables), Antes/Después, resumen estadístico exacto (sobre el 100 % de las filas) y «Qué ocupa más». Descargas: optimizado completo, resumen y `.zip` con todas las partes e instrucciones.
-- **Tokens:** estimación local siempre disponible (con margen de seguridad y etiquetada como estimación) y botón **«Medir tokens exactos con Gemini»** → `POST /api/tokens` del stand (texto > 60 KB: muestra calibrada). Para textos más grandes, el acordeón «Usar mi propia clave de Google AI Studio» mide desde el navegador directamente con Google (la clave solo se guarda en ese navegador).
+- **Tokens.** La estimación local incluye un margen de seguridad. El botón **«Medir tokens exactos con Gemini»** usa `POST /api/tokens` del stand y calibra una muestra cuando el texto supera el límite de la petición. Para medir textos más grandes directamente con Google, abre «Usar mi propia clave de Google AI Studio». La clave solo permanece en la memoria de la pestaña.
 
 ## Rutas del backend (Worker y `servidor_stand.py`)
 
@@ -128,7 +140,7 @@ npx wrangler deploy --dry-run                                (comprueba que el W
 - Overpass solo acepta JSON `{lat, lon, radio (50–1000 m), categoria}` con la lista blanca de categorías de `#negocio`: la consulta Overpass QL se construye en el servidor.
 - Web: las citas de OpenAlex solo se muestran si son enteros válidos y todo se escapa; los enlaces de OpenAlex, OpenAIRE y BOE pasan por `urlSegura()` (solo `http:`/`https:`). La caché local separa backends y versiones de esquema.
 - `demos/scientia.html` carga Chart.js 4.6.3 y vis-network 10.1.7 con versión fija y `integrity` (SRI).
-- TokenDiet: los archivos se procesan solo en el navegador; SheetJS 0.20.3, JSZip 3.10.2, PDF.js 3.11.174 y mammoth 1.13.1 con versión fija y SRI; el worker de PDF.js se verifica con SHA-384 antes de ejecutarse y PDF.js va con `isEvalSupported: false`. Solo sale del navegador el texto que se manda a medir (`/api/tokens`) o, con la clave propia, directamente a Google.
+- TokenDiet optimiza los archivos en el navegador. Usa SheetJS 0.20.3, JSZip 3.10.2, PDF.js 3.11.174 y mammoth 1.13.1 con versión fija y SRI. Verifica el worker de PDF.js con SHA-384 y usa `isEvalSupported: false`. La medición exacta envía el texto optimizado o una muestra, junto con la petición y el contexto, a través de `/api/tokens`. Con clave propia, Google recibe directamente los datos que pides medir, incluidos los archivos multimedia seleccionados.
 - `/api/multimodal`: el texto del usuario se trata como dato entre delimitadores; la cita clave solo se acepta si está literalmente en el texto. `/api/metasistema`: las citas que no están en la lista de fuentes se eliminan y se informan; solo se enlazan DOI con la forma `10.xxxx/…` (hacia `doi.org`). Todo lo que llega de la IA o de OpenAlex se escapa antes de pintarse.
 - Test anti-fugas (`antifugas.test.cjs` + `test_antifugas.py`): revisa la web, el contador, los JS/CSS, el Worker, el servidor y la documentación contra una lista de términos privados guardada solo como huellas SHA-256.
 - LM Studio: el plazo se fija antes de esperar turno en la cola; si quedan menos de 8 s útiles responde 503 al momento (la web ya mostró su respaldo a los 6 s).

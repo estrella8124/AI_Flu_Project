@@ -15,7 +15,11 @@
   /* ========================= utilidades puras ========================= */
   const nf = {};
   const num = (x, d = 0) => (x == null || !isFinite(x) ? "—" : (nf[d] ||= new Intl.NumberFormat("es-ES", { maximumFractionDigits: d, minimumFractionDigits: d })).format(x));
-  const eur = (x, d = 0) => (x == null || !isFinite(x) ? "—" : num(x, d) + " €");
+  function eur(x, d = 0) {
+    if (x == null || !isFinite(x)) return "—";
+    // Intl conserva el signo de −0 y de los importes que se redondean a cero.
+    return num(x <= 0 && x > -Math.max(0.005, 0.5 / 10 ** d) ? 0 : x, d) + " €";
+  }
   const pct = (x, d = 1) => (x == null || !isFinite(x) ? "—" : num(x, d) + " %");
   const escH = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const plano = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");

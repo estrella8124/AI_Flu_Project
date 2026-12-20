@@ -281,7 +281,8 @@
     if (!e.resultado) { e.partes = []; return; }
     const ex = exactoVigente(e) ? e.exacto.tokens : null;
     const r = ex != null && ex > e.resultado.tokensDespues ? { ...e.resultado, tokensDespues: ex } : e.resultado;
-    e.partes = TD.partesDe(r, a.parte, a.repetir ? TD.preambuloDe(ctx()) : "");
+    const limite = a.cuaderno ? a.parte : Math.min(a.parte, a.contexto);
+    e.partes = TD.partesDe(r, limite, a.repetir ? TD.preambuloDe(ctx()) : "");
   }
   const reprocesarTodo = () => { estado.entradas.forEach(procesar); pintarTodo(); };
   const pctAhorro = (r) => { const p = TD.ahorroPct(r); return p >= 0.05 ? "−" + nf1.format(p) + " %" : "0 %"; };
@@ -634,7 +635,7 @@
       }
       if (pt) { const j = await contarStand(api, pt); estado.prompt = { exacto: j.tokens, para: pt }; }
       msg.textContent = fallos ? `⚠️ ${ok} archivo(s) medidos y ${fallos} con error (${ultimo}); en esos se mantiene la estimación local.`
-        : `✅ Medido con Gemini (countTokens) en ${ok} archivo(s)${pt ? " y tu petición" : ""}. Los textos de más de 64 KB se calibran con una muestra.`;
+        : `✅ Medido con Gemini (countTokens) en ${ok} archivo(s)${pt ? " y los campos de petición y contexto que has rellenado" : ""}. Los textos de más de 64 KB se calibran con una muestra.`;
     } catch (err) {
       msg.textContent = "⚠️ " + (err.name === "AbortError" ? "El servidor tardó demasiado: se mantiene la estimación local." : err.message);
     } finally { estado.midiendo = false; b.disabled = false; pintarTodo(); }

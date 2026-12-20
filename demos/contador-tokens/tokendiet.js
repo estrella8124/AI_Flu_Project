@@ -624,7 +624,7 @@
     if (!Number.isFinite(v)) return "–";
     if (Number.isInteger(v) && Math.abs(v) < 1e15) return String(v);
     const a = Math.abs(v);
-    if (a >= 1000) return v.toFixed(1);
+    if (a >= 1000) return v.toFixed(2);
     if (a >= 1) return v.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
     return String(Number(v.toPrecision(4)));
   }
@@ -1020,7 +1020,10 @@
     const t = bits.join(" · ");
     return t.length > max ? t.slice(0, max - 1).trim() + "…" : t;
   }
-  const estadoAjuste = (total, parte, contexto) => (total <= parte ? "single" : total <= contexto * 0.8 ? "parts" : "overflow");
+  function estadoAjuste(total, maxParte, memoria) {
+    const cabe = total <= memoria && total <= maxParte;
+    return cabe ? "single" : total <= memoria * 0.8 ? "parts" : "overflow";
+  }
   const estadoCuaderno = (fuentes, limite, total) => (limite && fuentes > limite ? "too_many_sources" : total > COMODIDAD_CUADERNO ? "large" : "ok");
   /* Mensajes listos para copiar: single, first, last, partial (chat) y notebook, notebook_partial (cuaderno) */
   function mensajes(fuente, n, esTabla, ctx = {}, patron = "", conResumen = false) {

@@ -103,29 +103,33 @@
       flujo.push(neto);
       if (rec == null && neto >= 0) rec = m;
     }
-    return { alquiler, sumin, prestamo, cuotaP, fijos, margenU, pmMes, pmDia, demandaMes, margenSeg: demandaMes / pmMes, beneficioMes: demandaMes * margenU - fijos,
+    // El margen usa el umbral continuo. Para cubrir costes hacen falta unidades completas.
+    const margenSeg = demandaMes > 0 ? (demandaMes - pmMes) / demandaMes : null;
+    return { alquiler, sumin, prestamo, cuotaP, fijos, margenU, pmMes, pmDia, demandaMes, margenSeg, beneficioMes: demandaMes * margenU - fijos,
+      pmMesEntero: Math.ceil(pmMes), pmDiaEntero: e.suscripcion ? null : Math.ceil(pmDia),
       flujo, caja, meses: rec, propio: e.inversion - prestamo, inversion: e.inversion, deudaFinal: deudaTras(24) };
   }
   function jurado(d) {
     const { cat, eco, estres, sat, comp, n, lugar } = d, c = CATS[cat], u = c.suscripcion ? c.unidad : "clientes al día";
-    const cerca = comp[0], pm = c.suscripcion ? eco.pmMes : eco.pmDia, dem = c.suscripcion ? eco.demandaMes : eco.demandaMes / DIAS;
-    const vInv = eco.meses != null && eco.meses <= 18 && eco.margenSeg >= 1.25;
+    const cerca = comp[0], pm = c.suscripcion ? eco.pmMesEntero : eco.pmDiaEntero, dem = c.suscripcion ? eco.demandaMes : eco.demandaMes / DIAS;
+    const vInv = eco.meses != null && eco.meses <= 18 && eco.margenSeg >= 0.2;
     const inversora = { rol: "Inversora Financiera", voto: vInv ? "INVIERTO" : "NO INVIERTO", argumentos: [
       eco.meses ? `Recuperas la inversión total (${eur(eco.inversion)}, préstamo incluido) en ${eco.meses} meses${eco.meses > 18 ? ": demasiado lento para mí" : ""}.` : `Con estos números no recuperas la inversión total (${eur(eco.inversion)}, préstamo incluido) en 24 meses.`,
-      `Vendes ${num(eco.margenSeg, 2)} veces tu punto muerto (${num(pm, 0)} ${u}); quiero al menos 1,25.`,
+      `Tu margen de seguridad es del ${pct(eco.margenSeg * 100)}. Busco al menos un 20 %.`,
       `El préstamo al ${pct(d.tipo, 2)} (BCE, empresas) te cuesta ${eur(eco.cuotaP)}/mes durante 5 años.`] };
     const capOk = pm <= c.cap * 0.55, vOp = capOk && !(cerca && cerca.d < 60 && sat.nivel !== "bajo");
     const operaciones = { rol: "Director de Operaciones", voto: vOp ? "INVIERTO" : "NO INVIERTO", argumentos: [
       c.suscripcion ? `Necesitas ${num(pm, 0)} ${c.unidad} activos para cubrir costes; un local así admite unos ${num(c.cap)}.`
         : `Necesitas ${num(pm, 0)} clientes al día (${num(pm / 11, 0)} por hora en 11 h); la capacidad típica es de ${num(c.cap)}.`,
-      cerca ? `Tu competidor más cercano, «${cerca.nombre}», está a ${cerca.d} m${cerca.d < 120 ? ": te lo vas a encontrar en cada esquina" : ""}.` : `No hay ${c.plural} en ${RADIO} m: tendrás que crear el hábito de venir.`,
+      c.usarTotal ? `El recuento incluye ${n} comercios en ${RADIO} m, sin distinguir competidores directos.`
+        : cerca ? `Tu competidor más cercano, «${cerca.nombre}», está a ${cerca.d} m${cerca.d < 120 ? ": te lo vas a encontrar en cada esquina" : ""}.` : `No hay ${c.plural} en ${RADIO} m: tendrás que crear el hábito de venir.`,
       `Estimamos ${num(dem, 0)} ${u} en ${lugar}; ajústalo si conoces la calle.`] };
     const vRi = sat.nivel !== "alto" && estres.meses != null;
     const riesgos = { rol: "Auditor de Riesgos", voto: vRi ? "INVIERTO" : "NO INVIERTO", argumentos: [
       c.usarTotal ? `Hay ${n} comercios en ${RADIO} m: zona ${sat.nivel === "alto" ? "muy comercial y competida" : "con margen"}.`
         : `Índice de saturación ${sat.nivel.toUpperCase()}: ${n} ${c.plural} en ${RADIO} m (alto a partir de ${sat.umbral[1]}).`,
       estres.meses ? `Con alquiler +20 %, verano −35 % y suministros al alza aún recuperas en ${estres.meses} meses.` : "Con alquiler +20 %, verano −35 % y suministros al alza no recuperas la inversión en 24 meses.",
-      eco.beneficioMes > 0 ? `En régimen ganarías ${eur(eco.beneficioMes)}/mes antes de impuestos.` : `En régimen perderías ${eur(-eco.beneficioMes)} al mes.`] };
+      `Tras pagar la cuota, tu flujo de caja mensual sería de ${eur(eco.beneficioMes)} antes de impuestos.`] };
     const si = [inversora, operaciones, riesgos].filter((x) => x.voto === "INVIERTO").length;
     return { jurado: [inversora, operaciones, riesgos], veredicto: si >= 2 ? `${si} de 3 votos a favor: el jurado invierte, vigilando los riesgos señalados.` : `${si} de 3 votos a favor: el jurado no invierte con estos números. Prueba otra calle o ajusta costes.` };
   }
@@ -362,14 +366,14 @@
     $("#n-sat").innerHTML = `<div class="s-saturacion"><b>Índice de Saturación Local: <span class="pill ${sat.nivel === "bajo" ? "ok" : sat.nivel === "medio" ? "mid" : "bad"}">${sat.nivel.toUpperCase()}</span></b>
       <div class="s-medidor"><i style="left:${(sat.posicion * 100).toFixed(1)}%"></i></div>
       <span class="small">${c.usarTotal ? `${res.total} comercios y locales de hostelería` : `${res.n} ${c.plural}`} en ${RADIO} m (≈ ${num(sat.densidad, 0)}/km²)${!c.usarTotal && res.total ? ` · ${num(sat.cuota, 0)} % de los ${res.total} comercios y locales del entorno` : ""}. Umbrales orientativos: medio ≥ ${sat.umbral[0]}, alto ≥ ${sat.umbral[1]}.</span></div>`;
-    const pm = c.suscripcion ? `${num(eco.pmMes, 0)} ${c.unidad}` : `${num(eco.pmDia, 0)} clientes/día`;
-    const pmSub = c.suscripcion ? `≈ ${num(eco.pmMes * (S.cat === "gimnasio" ? 0.45 : 0.3), 0)} visitas al día` : `${num(eco.pmMes, 0)} al mes`;
+    const pm = c.suscripcion ? `${num(eco.pmMesEntero)} ${c.unidad}` : `${num(eco.pmDiaEntero)} clientes/día`;
+    const pmSub = c.suscripcion ? `≈ ${num(eco.pmMesEntero * (S.cat === "gimnasio" ? 0.45 : 0.3), 0)} visitas al día` : `${num(eco.pmMesEntero)} al mes`;
     $("#n-kpis").innerHTML = [
       [pm, `Punto muerto (${pmSub})`],
-      [`<span class="pill ${eco.margenSeg >= 1.25 ? "ok" : eco.margenSeg >= 1 ? "mid" : "bad"}">${num(eco.margenSeg, 2)}×</span>`, "Margen de seguridad (demanda / punto muerto)"],
+      [`<span class="pill ${eco.margenSeg >= 0.2 ? "ok" : eco.margenSeg >= 0 ? "mid" : "bad"}">${pct(eco.margenSeg * 100)}</span>`, "Margen de seguridad sobre la demanda"],
       [eco.meses ? `${eco.meses} meses` : "> 24 meses", `Recuperas la inversión total (${eur(eco.inversion)}, préstamo incluido)`],
       [eur(eco.fijos), `Costes fijos/mes (préstamo ${eur(eco.cuotaP)} al ${pct(S.tipo ? S.tipo.valor : 3.8, 2)})`],
-      [eur(eco.beneficioMes), "Resultado mensual en régimen"],
+      [eur(eco.beneficioMes), "Flujo de caja mensual (tras cuota)"],
     ].map(([v, t]) => `<div class="kpi"><b>${v}</b><span>${t}</span></div>`).join("");
     const etiquetas = eco.flujo.map((_, i) => "m" + (i + 1));
     dibujarFlujo = () => C.lineas($("#n-flujo"), { etiquetas, cero: true, yfmt: (v) => num(v / 1000) + "k", series: [
@@ -392,8 +396,8 @@
           precio_m2: S.lugar.precio_m2, renta_hogar: S.lugar.renta_hogar },
         competidores: { n: S.res.n, indice: S.sat.nivel, radio_m: RADIO, actividad_total: S.res.total, cercanos: S.res.comp.slice(0, 8).map((x) => ({ nombre: x.nombre.slice(0, 110), distancia_m: x.d })) },
         economia: { inversion: Math.round(+$("#n-inv").value), alquiler: Math.round(S.eco.alquiler), ticket: +$("#n-tic").value, unidad: c.suscripcion ? c.unidad + "/mes" : "clientes/día",
-          punto_muerto_dia: S.eco.pmDia != null ? Math.round(S.eco.pmDia) : null, punto_muerto_mes: Math.round(S.eco.pmMes), clientes_esperados_dia: c.suscripcion ? null : +$("#n-cli").value,
-          margen_seguridad: +S.eco.margenSeg.toFixed(2), meses_recuperacion: S.eco.meses, tipo_bce: S.tipo ? S.tipo.valor : null, costes_fijos_mes: Math.round(S.eco.fijos),
+          punto_muerto_dia: S.eco.pmDiaEntero, punto_muerto_mes: S.eco.pmMesEntero, clientes_esperados_dia: c.suscripcion ? null : +$("#n-cli").value,
+          margen_seguridad: S.eco.margenSeg == null ? null : +S.eco.margenSeg.toFixed(4), meses_recuperacion: S.eco.meses, tipo_bce: S.tipo ? S.tipo.valor : null, costes_fijos_mes: Math.round(S.eco.fijos),
           capital_propio: Math.round(S.eco.propio), prestamo: Math.round(S.eco.prestamo), beneficio_mes: Math.round(S.eco.beneficioMes),
           clientes_esperados_mes: c.suscripcion ? +$("#n-cli").value : null },
         shocks: Object.keys(S.shocks).filter((k) => S.shocks[k]).map((k) => $(`#n-shocks [data-shock="${k}"]`).textContent) };
@@ -420,11 +424,11 @@
     return `<h1>Ficha de Viabilidad · ${escH(c.nombre)}</h1><div class="s-sub">${escH(lugar || "")} (${S.lat.toFixed(5)}, ${S.lon.toFixed(5)}) · AI Flu Project · UAH · ${hoy}</div>
       <h2>Competencia real en ${RADIO} m (OpenStreetMap)</h2><div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">${esquema(S.res, 300, true)}
       <div style="flex:1;min-width:220px"><p><b>Índice de Saturación Local: ${S.sat.nivel.toUpperCase()}</b> · ${c.usarTotal ? S.res.total + " comercios" : S.res.n + " " + c.plural} en ${RADIO} m.</p>
-      <table><tr><th>Competidor</th><th class="n">Distancia</th></tr>${S.res.comp.slice(0, 10).map((x) => `<tr><td>${escH(x.nombre)}</td><td class="n">${x.d} m</td></tr>`).join("") || "<tr><td colspan='2'>Sin competidores directos</td></tr>"}</table></div></div>
+      <table><tr><th>Competidor</th><th class="n">Distancia</th></tr>${S.res.comp.slice(0, 10).map((x) => `<tr><td>${escH(x.nombre)}</td><td class="n">${x.d} m</td></tr>`).join("") || `<tr><td colspan="2">${c.usarTotal ? "Sin desglose de competidores directos" : "Sin competidores directos"}</td></tr>`}</table></div></div>
       <h2>Números</h2><div class="s-kp">
-        <div><b>${c.suscripcion ? num(e.pmMes, 0) + " " + c.unidad : num(e.pmDia, 0) + " clientes/día"}</b>Punto muerto</div>
-        <div><b>${num(e.margenSeg, 2)}×</b>Margen de seguridad</div><div><b>${e.meses ? e.meses + " meses" : "> 24 meses"}</b>Recuperación de la inversión</div>
-        <div><b>${eur(e.fijos)}</b>Costes fijos al mes</div><div><b>${eur(e.cuotaP)}</b>Cuota del préstamo (${pct(S.tipo ? S.tipo.valor : 3.8, 2)} BCE)</div><div><b>${eur(e.beneficioMes)}</b>Resultado mensual en régimen</div></div>
+        <div><b>${c.suscripcion ? num(e.pmMesEntero) + " " + c.unidad : num(e.pmDiaEntero) + " clientes/día"}</b>Punto muerto</div>
+        <div><b>${pct(e.margenSeg * 100)}</b>Margen de seguridad</div><div><b>${e.meses ? e.meses + " meses" : "> 24 meses"}</b>Recuperación de la inversión</div>
+        <div><b>${eur(e.fijos)}</b>Costes fijos al mes</div><div><b>${eur(e.cuotaP)}</b>Cuota del préstamo (${pct(S.tipo ? S.tipo.valor : 3.8, 2)} BCE)</div><div><b>${eur(e.beneficioMes)}</b>Flujo de caja mensual (tras cuota)</div></div>
       <p><img src="${cv.toDataURL("image/png")}" alt="Posición neta (caja menos deuda) a 24 meses"></p>
       <table><tr><td>Inversión inicial</td><td class="n">${eur(+$("#n-inv").value)}</td><td>Alquiler</td><td class="n">${eur(e.alquiler)}/mes</td></tr>
       <tr><td>${c.suscripcion ? "Cuota mensual" : "Ticket medio"}</td><td class="n">${eur(+$("#n-tic").value, 2)}</td><td>Demanda estimada</td><td class="n">${num(+$("#n-cli").value)} ${c.suscripcion ? c.unidad : "clientes/día"}</td></tr>
